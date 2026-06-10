@@ -1,0 +1,2083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Charticks — Live Trading Bot</title>
+<style>
+/* ── Reset & base ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+               'Helvetica Neue', Arial, sans-serif;
+  font-size: 12px;
+  background: #1e1e1e;
+  color: #e0e0e0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Scrollbar ────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: #1a1a1a; }
+::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+/* ── Top bar ──────────────────────────────────────────────────── */
+#topbar {
+  background: #252526;
+  border-bottom: 1px solid #333;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+#topbar h1 {
+  font-size: 13px;
+  font-weight: 700;
+  color: #00bcd4;
+  margin-right: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ── Market ticker (top bar) ──────────────────────────────────── */
+#market-ticker {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 11px;
+  padding: 0 8px;
+}
+.tk-item { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+.tk-sym  { color: #00bcd4; font-weight: 700; }
+.tk-ltp  { font-weight: 700; }
+.tk-pct  { font-size: 10px; }
+.up  { color: #00e676; }
+.dn  { color: #ff5252; }
+.neu { color: #e0e0e0; }
+
+#clock { color: #ffd740; font-size: 11px; flex-shrink: 0; }
+
+/* ── Main layout ──────────────────────────────────────────────── */
+#main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  gap: 6px;
+  padding: 6px;
+}
+#left-col {
+  width: 420px;
+  min-width: 360px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#right-col {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* ── Panel card ───────────────────────────────────────────────── */
+.panel {
+  background: #2b2b2b;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.panel-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #00bcd4;
+  margin-bottom: 6px;
+  letter-spacing: 0.5px;
+}
+
+/* ── Form elements ────────────────────────────────────────────── */
+select, input[type="text"], input[type="number"], input[type="password"] {
+  background: #1e1e1e;
+  color: #e0e0e0;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+}
+select:focus, input:focus { border-color: #00bcd4; }
+button {
+  background: #37474f;
+  color: #e0e0e0;
+  border: none;
+  border-radius: 3px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover { filter: brightness(1.2); }
+button.green  { background: #00695c; color: #fff; }
+button.red    { background: #b71c1c; color: #fff; }
+button.blue   { background: #1565c0; color: #fff; }
+button.amber  { background: #f57f17; color: #fff; }
+button.cyan   { background: #00838f; color: #fff; }
+label { color: #aaa; }
+.row  { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 3px; }
+.col  { display: flex; flex-direction: column; gap: 3px; }
+.lbl-val { display: flex; align-items: center; gap: 4px; }
+.dot { font-size: 14px; }
+.dot.on  { color: #00e676; }
+.dot.off { color: #ff5252; }
+.dot.busy { color: #ffd740; }
+
+/* ── Indicator row ────────────────────────────────────────────── */
+.ind-row { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+
+/* ── Radio group ──────────────────────────────────────────────── */
+.radio-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.radio-group label { display: flex; align-items: center; gap: 3px; color: #ccc; cursor: pointer; }
+.radio-group input[type=radio] { accent-color: #00bcd4; }
+
+/* ── Log box ──────────────────────────────────────────────────── */
+#log-box {
+  background: #111;
+  border: 1px solid #333;
+  border-radius: 3px;
+  padding: 4px 6px;
+  height: 130px;
+  overflow-y: auto;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 10px;
+  color: #aaffaa;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ── Option chain ─────────────────────────────────────────────── */
+#oc-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+#oc-table th {
+  background: #1a2a3a;
+  color: #00bcd4;
+  padding: 3px 4px;
+  text-align: center;
+}
+#oc-table td { padding: 1px 3px; text-align: center; border-bottom: 1px solid #2a2a2a; }
+#oc-table tr.atm-row td { background: #e8f5e9 !important; color: #000 !important; font-weight: 700; }
+#oc-table tr:hover td { cursor: pointer; filter: brightness(1.3); }
+.ce-ltp { color: #00e676; font-weight: 600; }
+.pe-ltp { color: #ff5252; font-weight: 600; }
+
+/* Inline B/S buttons in OC rows */
+.b-btn {
+  padding: 1px 4px;
+  font-size: 9px;
+  min-width: 18px;
+  line-height: 1.4;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.oc-ltp-cell { display: flex; align-items: center; justify-content: center; gap: 2px; }
+
+/* ── Strike LTP panel ─────────────────────────────────────────── */
+#strike-rows { overflow-y: auto; flex: 1; min-height: 60px; max-height: 220px; }
+.s-row {
+  display: flex; align-items: center; gap: 5px;
+  padding: 2px 0; border-bottom: 1px solid #2a2a2a; font-size: 11px;
+}
+.s-name { color: #fff; width: 90px; font-weight: 600; }
+.s-ltp  { flex: 1; text-align: right; font-weight: 600; }
+/* Trade form inside Strike LTP Panel */
+#slp-form {
+  border-top: 1px solid #3a3a3a;
+  margin-top: 5px;
+  padding-top: 5px;
+}
+#slp-selected { color: #ccc; font-size: 10px; min-height: 14px; margin-bottom: 3px; }
+#oc-sel-label { color: #ccc; }
+#clock-small  { color: #ffd740; }
+
+/* ── Active Trades ────────────────────────────────────────────── */
+#trade-rows { overflow-y: auto; overflow-x: auto; max-height: 200px; }
+.t-header, .t-row {
+  display: grid;
+  grid-template-columns: 52px 34px 120px 32px 52px 52px 52px 56px 50px 52px 42px 42px 70px;
+  gap: 2px; align-items: center; font-size: 10px;
+  min-width: 658px;
+}
+.t-row .t-strike { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-header { color: #00bcd4; font-weight: 700; border-bottom: 1px solid #333;
+            padding-bottom: 3px; margin-bottom: 3px; }
+.t-row { border-bottom: 1px solid #222; padding: 2px 0; }
+.t-row input { width: 100%; background: #1a1a2e; color: #ffd740;
+               border: 1px solid #333; padding: 2px; font-size: 10px;
+               font-family: inherit; text-align: center; }
+.t-pnl.pos { color: #00e676; }
+.t-pnl.neg { color: #ff5252; }
+.pnl-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 0; border-bottom: 1px solid #333; margin-bottom: 4px;
+}
+.pnl-total { font-size: 14px; font-weight: 700; }
+/* +[n]- control in Active Trades */
+.t-add-ctrl { display: flex; align-items: center; gap: 1px; }
+.t-add-ctrl button { padding: 1px 4px; font-size: 10px; min-width: 18px; }
+.t-add-ctrl input { width: 32px; }
+
+/* ── Modal overlay ────────────────────────────────────────────── */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.75);
+  display: none; align-items: center; justify-content: center;
+  z-index: 1000;
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+  background: #2b2b2b;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 18px 20px;
+  min-width: 340px;
+  max-width: 480px;
+  width: 90%;
+}
+.modal-title { font-size: 13px; font-weight: 700; color: #00bcd4; margin-bottom: 12px; }
+.modal-field { margin-bottom: 8px; }
+.modal-field label { display: block; color: #aaa; margin-bottom: 2px; font-size: 11px; }
+.modal-field input { width: 100%; }
+.modal-btns { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+
+/* ── Sub-panels that show/hide ────────────────────────────────── */
+.sub-panel { display: none; }
+.sub-panel.visible { display: block; }
+
+/* ── Spinner ──────────────────────────────────────────────────── */
+.spinner {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border: 2px solid #555;
+  border-top-color: #00bcd4;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading-indicator { display: none; }
+#loading-indicator.visible { display: inline-block; }
+
+/* ── WS status ────────────────────────────────────────────────── */
+#ws-status { font-size: 10px; flex-shrink: 0; }
+#ws-status.connected { color: #00e676; }
+#ws-status.disconnected { color: #ff5252; }
+
+/* ── Collapsible section arrow ────────────────────────────────── */
+.collapsible-header {
+  cursor: pointer; display: flex; align-items: center; gap: 4px;
+  user-select: none;
+}
+.collapsible-header::before { content: '▶'; font-size: 9px; color: #555; }
+.collapsible-header.open::before { content: '▼'; }
+.collapsible-body { overflow: hidden; }
+
+/* ── Theme toggle button ──────────────────────────────────────── */
+#theme-btn {
+  background: transparent;
+  border: 1px solid #555;
+  border-radius: 14px;
+  padding: 2px 8px;
+  font-size: 14px;
+  cursor: pointer;
+  line-height: 1.4;
+  color: #e0e0e0;
+  transition: border-color 0.2s;
+  flex-shrink: 0;
+}
+#theme-btn:hover { border-color: #00bcd4; }
+#font-btn {
+  background: transparent;
+  border: 1px solid #555;
+  border-radius: 14px;
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.4;
+  color: #e0e0e0;
+  transition: border-color 0.2s;
+  flex-shrink: 0;
+}
+#font-btn:hover { border-color: #00bcd4; }
+
+/* ══════════════════════════════════════════════════════════════
+   LIGHT MODE — applied when <body class="light">
+   ══════════════════════════════════════════════════════════════ */
+body.light { background: #f0f2f5; color: #1a1a1a; }
+body.light ::-webkit-scrollbar-track { background: #e0e0e0; }
+body.light ::-webkit-scrollbar-thumb { background: #aaa; }
+body.light #topbar { background: #ffffff; border-bottom-color: #d0d0d0; }
+body.light #topbar h1 { color: #0277bd; }
+body.light #clock { color: #b45000; }
+body.light #theme-btn { color: #333; border-color: #bbb; }
+body.light #theme-btn:hover { border-color: #0277bd; }
+body.light #font-btn { color: #333; border-color: #bbb; }
+body.light #font-btn:hover { border-color: #0277bd; }
+body.light .panel { background: #ffffff; border-color: #d8d8d8; }
+body.light .panel-title { color: #0277bd; }
+body.light select, body.light input[type="text"],
+body.light input[type="number"], body.light input[type="password"] {
+  background: #ffffff; color: #1a1a1a; border-color: #bbb;
+}
+body.light select:focus, body.light input:focus { border-color: #0277bd; }
+body.light button { background: #dde3ea; color: #1a1a1a; }
+body.light button.green  { background: #2e7d32; color: #fff; }
+body.light button.red    { background: #c62828; color: #fff; }
+body.light button.blue   { background: #1565c0; color: #fff; }
+body.light button.amber  { background: #e65100; color: #fff; }
+body.light button.cyan   { background: #00838f; color: #fff; }
+body.light label { color: #555; }
+body.light .radio-group label { color: #444; }
+body.light #log-box { background: #f8f9fa; border-color: #ccc; color: #1b5e20; }
+body.light #oc-table th { background: #dbeeff; color: #0277bd; }
+body.light #oc-table td { border-bottom-color: #e8e8e8; }
+body.light #oc-table tr.atm-row td { background: #e8f5e9 !important; color: #000 !important; font-weight: 700; }
+body.light #oc-table tr:hover td { filter: brightness(0.95); }
+body.light .s-row { border-bottom-color: #e0e0e0; }
+body.light .s-name { color: #1a1a1a; }
+body.light .t-header { color: #0277bd; border-bottom-color: #ccc; }
+body.light .t-row { border-bottom-color: #e8e8e8; }
+body.light .t-row input { background: #f0f4ff; color: #b45000; border-color: #ccc; }
+body.light .pnl-bar { border-bottom-color: #ddd; }
+body.light .modal-overlay { background: rgba(0,0,0,0.4); }
+body.light .modal-box { background: #ffffff; border-color: #ccc; }
+body.light .modal-title { color: #0277bd; }
+body.light .modal-field label { color: #555; }
+body.light .collapsible-header::before { color: #888; }
+body.light .dot.on  { color: #2e7d32; }
+body.light .dot.off { color: #c62828; }
+body.light #clock-small  { color: #1a1a1a !important; font-weight: 700 !important; }
+body.light #oc-sel-label { color: #1a1a1a !important; }
+body.light #slp-selected { color: #1a1a1a !important; }
+body.light #ws-status.connected { color: #2e7d32; }
+body.light #ws-status.disconnected { color: #c62828; }
+
+/* ── B/S OC buttons: hidden by default, appear on row hover ─── */
+.oc-ltp-cell .b-btn { opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+#oc-table tr:hover .b-btn { opacity: 1; pointer-events: auto; }
+
+/* ── Logout button ─────────────────────────────────────────── */
+#logout-btn {
+  background: #b71c1c;
+  color: #fff;
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 3px 8px;
+}
+#logout-btn:hover { background: #d32f2f; filter: none; }
+body.light #logout-btn { background: #c62828; color: #fff; }
+body.light #logout-btn:hover { background: #e53935; }
+body.light .up  { color: #00875a; }
+body.light .dn  { color: #d32f2f; }
+body.light .neu { color: #444; }
+
+/* ── Bluish theme ─────────────────────────────────────────── */
+body.bluish { background: #0d1b2a; color: #cfe2f3; }
+body.bluish ::-webkit-scrollbar-track { background: #132233; }
+body.bluish ::-webkit-scrollbar-thumb { background: #2a5580; }
+body.bluish #topbar { background: #0a1628; border-bottom-color: #1a3a5c; }
+body.bluish #topbar h1 { color: #4fc3f7; }
+body.bluish #clock { color: #81d4fa; }
+body.bluish #theme-btn { color: #90caf9; border-color: #2a5580; }
+body.bluish #theme-btn:hover { border-color: #4fc3f7; }
+body.bluish #font-btn { color: #90caf9; border-color: #2a5580; }
+body.bluish #font-btn:hover { border-color: #4fc3f7; }
+body.bluish .panel { background: #0e2039; border-color: #1e3d5c; }
+body.bluish .panel-title { color: #4fc3f7; }
+body.bluish select, body.bluish input[type="text"],
+body.bluish input[type="number"], body.bluish input[type="password"] {
+  background: #0a1e33; color: #cfe2f3; border-color: #2a5580;
+}
+body.bluish select:focus, body.bluish input:focus { border-color: #4fc3f7; }
+body.bluish button { background: #1a3a5c; color: #cfe2f3; }
+body.bluish button.green  { background: #1b6b3a; color: #fff; }
+body.bluish button.red    { background: #8b1a1a; color: #fff; }
+body.bluish button.blue   { background: #1565c0; color: #fff; }
+body.bluish button.amber  { background: #b45000; color: #fff; }
+body.bluish button.cyan   { background: #00838f; color: #fff; }
+body.bluish label { color: #90b4cc; }
+body.bluish .radio-group label { color: #90b4cc; }
+body.bluish #log-box { background: #091525; border-color: #1e3d5c; color: #4fc3f7; }
+body.bluish #oc-table th { background: #0e2a44; color: #4fc3f7; }
+body.bluish #oc-table td { border-bottom-color: #1a3a5c; }
+body.bluish #oc-table tr.atm-row td { background: #e8f5e9 !important; color: #000 !important; font-weight: 700; }
+body.bluish #oc-table tr:hover td { filter: brightness(1.2); }
+body.bluish .s-row { border-bottom-color: #1e3d5c; }
+body.bluish .t-header { color: #4fc3f7; border-bottom-color: #1e3d5c; }
+body.bluish .t-row { border-bottom-color: #1a3a5c; }
+body.bluish .t-row input { background: #091e33; color: #81d4fa; border-color: #2a5580; }
+body.bluish .modal-overlay { background: rgba(0,0,0,0.6); }
+body.bluish .modal-box { background: #0e2039; border-color: #2a5580; }
+body.bluish .modal-title { color: #4fc3f7; }
+body.bluish .up  { color: #00e676; }
+body.bluish .dn  { color: #ff5252; }
+body.bluish .neu { color: #90b4cc; }
+body.bluish #ws-status.connected { color: #00e676; }
+body.bluish #ws-status.disconnected { color: #ff5252; }
+body.bluish .s-name { color: #cfe2f3; }
+body.bluish .s-ltp  { color: #90b4cc; }
+body.bluish .ce-ltp { color: #4caf50; }
+body.bluish .pe-ltp { color: #ef5350; }
+body.bluish .t-pnl.pos { color: #4caf50; }
+body.bluish .t-pnl.neg { color: #ef5350; }
+body.bluish .dot.on  { color: #00e676; }
+body.bluish .dot.off { color: #ff5252; }
+body.bluish #clock-small { color: #81d4fa !important; }
+
+/* ── Light Grey theme ─────────────────────────────────────── */
+body.light-grey { background: #e8e8e8; color: #2a2a2a; }
+body.light-grey ::-webkit-scrollbar-track { background: #d0d0d0; }
+body.light-grey ::-webkit-scrollbar-thumb { background: #999; }
+body.light-grey #topbar { background: #d4d4d4; border-bottom-color: #bbb; }
+body.light-grey #topbar h1 { color: #0277bd; }
+body.light-grey #clock { color: #b45000; }
+body.light-grey #theme-btn { color: #333; border-color: #999; }
+body.light-grey #theme-btn:hover { border-color: #555; }
+body.light-grey #font-btn { color: #333; border-color: #999; }
+body.light-grey #font-btn:hover { border-color: #555; }
+body.light-grey .panel { background: #f0f0f0; border-color: #ccc; }
+body.light-grey .panel-title { color: #0277bd; }
+body.light-grey select, body.light-grey input[type="text"],
+body.light-grey input[type="number"], body.light-grey input[type="password"] {
+  background: #f8f8f8; color: #2a2a2a; border-color: #bbb;
+}
+body.light-grey select:focus, body.light-grey input:focus { border-color: #0277bd; }
+body.light-grey button { background: #c8c8c8; color: #1a1a1a; }
+body.light-grey button.green  { background: #2e7d32; color: #fff; }
+body.light-grey button.red    { background: #c62828; color: #fff; }
+body.light-grey button.blue   { background: #1565c0; color: #fff; }
+body.light-grey button.amber  { background: #e65100; color: #fff; }
+body.light-grey button.cyan   { background: #00838f; color: #fff; }
+body.light-grey label { color: #444; }
+body.light-grey .radio-group label { color: #444; }
+body.light-grey #log-box { background: #ebebeb; border-color: #ccc; color: #1b5e20; }
+body.light-grey #oc-table th { background: #d8e4f0; color: #0277bd; }
+body.light-grey #oc-table td { border-bottom-color: #ddd; }
+body.light-grey #oc-table tr.atm-row td { background: #e8f5e9 !important; color: #000 !important; font-weight: 700; }
+body.light-grey #oc-table tr:hover td { filter: brightness(0.96); }
+body.light-grey .s-row { border-bottom-color: #ccc; }
+body.light-grey .t-header { color: #0277bd; border-bottom-color: #bbb; }
+body.light-grey .t-row { border-bottom-color: #ddd; }
+body.light-grey .t-row input { background: #e8eef8; color: #b45000; border-color: #ccc; }
+body.light-grey .modal-overlay { background: rgba(0,0,0,0.3); }
+body.light-grey .modal-box { background: #f0f0f0; border-color: #bbb; }
+body.light-grey .modal-title { color: #0277bd; }
+body.light-grey .up  { color: #00875a; }
+body.light-grey .dn  { color: #d32f2f; }
+body.light-grey .neu { color: #555; }
+body.light-grey #ws-status.connected { color: #2e7d32; }
+body.light-grey #ws-status.disconnected { color: #c62828; }
+body.light-grey .s-name { color: #2a2a2a; }
+body.light-grey .s-ltp  { color: #444; }
+body.light-grey .ce-ltp { color: #1b7a3e; }
+body.light-grey .pe-ltp { color: #b71c1c; }
+body.light-grey .t-pnl.pos { color: #1b7a3e; }
+body.light-grey .t-pnl.neg { color: #b71c1c; }
+body.light-grey .dot.on  { color: #2e7d32; }
+body.light-grey .dot.off { color: #c62828; }
+body.light-grey #clock-small  { color: #1a1a1a !important; font-weight: 700 !important; }
+body.light-grey #status-bar   { color: #333 !important; }
+body.light-grey #oc-sel-label { color: #1a1a1a !important; }
+body.light-grey #slp-selected { color: #1a1a1a !important; }
+
+/* ── Market ticker marquee ─────────────────────────────────── */
+#market-ticker { flex: 1; overflow: hidden; min-width: 0; display: block; }
+#ticker-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  white-space: nowrap;
+  animation: ticker-marquee 28s linear infinite;
+  padding-right: 20px;
+}
+#ticker-track:hover { animation-play-state: paused; }
+@keyframes ticker-marquee {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* ── OC + Strike LTP side-by-side ─────────────────────────── */
+#oc-slp-row { display: flex; gap: 6px; align-items: stretch; }
+#oc-slp-row > .panel { min-width: 0; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════ TOP BAR ══════════════════════════════ -->
+<div id="topbar">
+  <h1>📈 Charticks</h1>
+
+  <!-- Broker login -->
+  <select id="sel-broker" style="width:100px;flex-shrink:0">
+    <option value="angel">Angelone</option>
+    <option value="kotak">Kotak Neo</option>
+    <option value="dhan">Dhan HQ</option>
+  </select>
+  <button id="btn-broker-login" class="green" onclick="openLoginModal()" style="flex-shrink:0">Login</button>
+  <button id="btn-broker-logoff" class="red" onclick="doBrokerLogoff()" style="flex-shrink:0;display:none">Logoff</button>
+  <span class="dot off" id="ind-login" title="Login status">●</span>
+
+  <!-- Master -->
+  <button id="btn-load-master" class="cyan" onclick="loadMaster()" style="flex-shrink:0">Load Master</button>
+  <span class="dot off" id="ind-master" title="Master status">●</span>
+  <span id="loading-indicator" class="spinner"></span>
+
+  <!-- WS feed -->
+  <select id="sel-feed" style="width:75px;flex-shrink:0">
+    <option value="Angel">Angel</option>
+    <option value="Kotak">Kotak</option>
+    <option value="Dhan">Dhan</option>
+  </select>
+  <button id="btn-connect-feed" class="blue" onclick="connectFeed()" style="flex-shrink:0">Connect</button>
+  <span class="dot off" id="ind-feed" title="Feed status">●</span>
+
+  <!-- WS connection -->
+  <span id="ws-status" class="disconnected">⬤ WS</span>
+
+  <!-- Market LTP Ticker (marquee) -->
+  <div id="market-ticker">
+    <div id="ticker-track">
+      <div class="tk-item"><span class="tk-sym">NIFTY</span><span class="tk-ltp neu" data-sym="NIFTY">--</span><span class="tk-pct neu" data-sym="NIFTY">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">BANKNIFTY</span><span class="tk-ltp neu" data-sym="BANKNIFTY">--</span><span class="tk-pct neu" data-sym="BANKNIFTY">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">SENSEX</span><span class="tk-ltp neu" data-sym="SENSEX">--</span><span class="tk-pct neu" data-sym="SENSEX">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">CRUDEOIL</span><span class="tk-ltp neu" data-sym="CRUDEOIL">--</span><span class="tk-pct neu" data-sym="CRUDEOIL">--%</span></div>
+      <span style="color:#555;padding:0 18px">·</span>
+      <!-- duplicate set for seamless loop -->
+      <div class="tk-item"><span class="tk-sym">NIFTY</span><span class="tk-ltp neu" data-sym="NIFTY">--</span><span class="tk-pct neu" data-sym="NIFTY">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">BANKNIFTY</span><span class="tk-ltp neu" data-sym="BANKNIFTY">--</span><span class="tk-pct neu" data-sym="BANKNIFTY">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">SENSEX</span><span class="tk-ltp neu" data-sym="SENSEX">--</span><span class="tk-pct neu" data-sym="SENSEX">--%</span></div>
+      <div class="tk-item"><span class="tk-sym">CRUDEOIL</span><span class="tk-ltp neu" data-sym="CRUDEOIL">--</span><span class="tk-pct neu" data-sym="CRUDEOIL">--%</span></div>
+    </div>
+  </div>
+
+  <span id="clock" style="flex-shrink:0"></span>
+  <button id="font-btn" onclick="cycleFontSize()" title="Increase / decrease font size">A</button>
+  <button id="theme-btn" onclick="toggleTheme()" title="Toggle light / dark mode">🌙</button>
+  <button id="logout-btn" onclick="doWebLogout()">Logout</button>
+</div>
+
+<!-- ═══════════════════ MAIN ══════════════════════════════════ -->
+<div id="main">
+
+  <!-- ─── LEFT COLUMN ─────────────────────────────────────── -->
+  <div id="left-col">
+
+    <!-- Index & Expiry -->
+    <div class="panel">
+      <div class="panel-title">Index &amp; Expiry</div>
+      <div class="row">
+        <label>Index</label>
+        <select id="inp-index" onchange="onIndexChange()" style="width:110px">
+          <option>NIFTY</option><option>BANKNIFTY</option>
+          <option selected>SENSEX</option><option>CRUDEOIL</option>
+        </select>
+        <label>Expiry</label>
+        <select id="inp-expiry" style="width:120px" onchange="onExpiryChange()"></select>
+      </div>
+      <div class="row">
+        <label>Mode</label>
+        <div class="radio-group">
+          <label><input type="radio" name="exec-mode" value="Auto" checked onchange="onExecMode()"> Auto</label>
+          <label><input type="radio" name="exec-mode" value="Manual" onchange="onExecMode()"> Manual</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trade Setup -->
+    <div class="panel">
+      <div class="panel-title">Trade Setup <span id="clock-small" style="font-size:10px"></span></div>
+      <div class="row">
+        <label>Spot Time</label>
+        <input type="text" id="inp-spot-time" placeholder="09:20" style="width:60px">
+        <label>Interval</label>
+        <select id="inp-interval" style="width:70px">
+          <option>1M</option><option selected>3M</option><option>5M</option>
+          <option>15M</option><option>30M</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Entry&nbsp;₹</label>
+        <input type="number" id="inp-entry-price" placeholder="0" style="width:70px">
+        <label>Tol±</label>
+        <input type="number" id="inp-tolerance" placeholder="0" style="width:55px">
+      </div>
+      <div class="row">
+        <label>SL pts</label>
+        <input type="number" id="inp-sl" placeholder="0" style="width:60px">
+        <label>Tgt pts</label>
+        <input type="number" id="inp-tgt" placeholder="0" style="width:60px">
+        <label>Lots</label>
+        <input type="number" id="inp-lots" value="1" min="1" style="width:50px">
+        <span id="lbl-lot-info" style="color:#888;font-size:10px"></span>
+      </div>
+    </div>
+
+    <!-- Spot Detection -->
+    <div class="panel">
+      <div class="panel-title">Spot Detection</div>
+      <div class="radio-group row">
+        <label><input type="radio" name="spot-mode" value="TIME" checked onchange="onSpotMode()"> Fixed Time</label>
+        <label><input type="radio" name="spot-mode" value="EMA_CROSS" onchange="onSpotMode()"> EMA Cross</label>
+        <label><input type="radio" name="spot-mode" value="PDH_PDL" onchange="onSpotMode()"> PDH PDL</label>
+      </div>
+      <div id="sub-ema" class="sub-panel" style="margin-top:4px">
+        <div class="row">
+          <label>Fast EMA</label>
+          <input type="number" id="inp-ema-fast" value="20" style="width:55px">
+          <label>Slow EMA</label>
+          <input type="number" id="inp-ema-slow" value="50" style="width:55px">
+          <label>TF</label>
+          <select id="inp-spot-tf" style="width:65px">
+            <option>1M</option><option selected>3M</option><option>5M</option><option>15M</option>
+          </select>
+        </div>
+      </div>
+      <div id="sub-pdh" class="sub-panel" style="margin-top:4px">
+        <div class="row">
+          <label>Target</label>
+          <select id="inp-pdh-target" style="width:75px">
+            <option>BOTH</option><option>PDH</option><option>PDL</option>
+          </select>
+          <label>PDH</label>
+          <input type="number" id="inp-pdh-val" value="0" style="width:65px">
+          <label>PDL</label>
+          <input type="number" id="inp-pdl-val" value="0" style="width:65px">
+        </div>
+      </div>
+    </div>
+
+    <!-- Entry Method -->
+    <div class="panel">
+      <div class="panel-title">Entry Method</div>
+      <div class="row">
+        <label>Method</label>
+        <select id="inp-entry-mode" onchange="onEntryMode()" style="width:140px">
+          <option value="MARKET">MARKET</option>
+          <option value="PRICE_BAND" selected>PRICE_BAND</option>
+          <option value="VWAP_RECLAIM">VWAP_RECLAIM</option>
+          <option value="RULE_BUILDER">RULE_BUILDER</option>
+        </select>
+      </div>
+      <div id="sub-candle-sl" class="sub-panel" style="margin-top:4px">
+        <div class="row">
+          <label>SL Mode</label>
+          <select id="inp-candle-sl-mode" style="width:100px">
+            <option value="points" selected>points</option>
+            <option value="prev_ohlc">prev OHLC</option>
+            <option value="pct_entry">% entry</option>
+            <option value="swing_low">swing low</option>
+          </select>
+          <label>TF</label>
+          <select id="inp-sl-tf" style="width:65px">
+            <option>1M</option><option>3M</option><option selected>5M</option><option>15M</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trade Management / TSL / GExp -->
+    <div class="panel">
+      <div class="panel-title">Trade Management</div>
+      <div class="row">
+        <label><input type="checkbox" id="chk-tsl" onchange="onTslChange()"> Enable TSL</label>
+        <span id="sub-tsl-row" style="display:none">
+          <label>Step</label>
+          <input type="number" id="inp-tsl-step" value="10" style="width:55px">
+        </span>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="chk-gexp"> GExp Override</label>
+        <select id="inp-gexp-method" style="width:100px">
+          <option value="approach1">Approach 1</option>
+          <option value="approach2">Approach 2 (TSL)</option>
+        </select>
+        <label>SL%</label>
+        <input type="number" id="inp-gexp-sl" value="30" style="width:50px">
+        <label>R:R</label>
+        <input type="number" id="inp-gexp-rr" value="3" style="width:45px">
+      </div>
+    </div>
+
+    <!-- Strike Selection Mode -->
+    <div class="panel">
+      <div class="panel-title">Strike Selection</div>
+      <div class="radio-group row">
+        <label><input type="radio" name="strike-mode" value="LEGACY" onchange="onStrikeMode()"> Legacy</label>
+        <label><input type="radio" name="strike-mode" value="ROUND" onchange="onStrikeMode()"> ATM Round</label>
+        <label><input type="radio" name="strike-mode" value="RELATIVE" checked onchange="onStrikeMode()"> Relative</label>
+        <label><input type="radio" name="strike-mode" value="CUSTOM_RANGE" onchange="onStrikeMode()"> Custom Range</label>
+      </div>
+
+      <!-- Legacy sub-panel -->
+      <div id="sub-legacy" class="sub-panel" style="margin-top:4px">
+        <div class="row" style="font-size:10px;color:#aaa;margin-bottom:2px">
+          <span>Strike levels (ATM = 0, +1 = +1 step, etc.)</span>
+        </div>
+        <div id="legacy-rows">
+          <!-- filled by buildLegacyRows() -->
+        </div>
+      </div>
+
+      <!-- Relative offsets sub-panel -->
+      <div id="sub-relative" class="sub-panel visible" style="margin-top:4px">
+        <div class="row" style="font-size:10px;color:#aaa">
+          <span style="width:55px">Level</span>
+          <span style="width:40px;text-align:center">CE</span>
+          <span style="width:40px;text-align:center">PE</span>
+        </div>
+        <div id="relative-rows">
+          <!-- filled by JS -->
+        </div>
+        <div id="lbl-step-info" style="color:#888;font-size:9px;margin-top:2px"></div>
+      </div>
+
+      <!-- Custom range sub-panel -->
+      <div id="sub-custom-range" class="sub-panel" style="margin-top:4px">
+        <div class="row">
+          <label>From offset</label>
+          <input type="number" id="inp-cr-from" value="0" style="width:65px">
+          <label>To</label>
+          <input type="number" id="inp-cr-to" value="0" style="width:65px">
+          <label><input type="checkbox" id="chk-cr-ce" checked> CE</label>
+          <label><input type="checkbox" id="chk-cr-pe" checked> PE</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Strategy Builder -->
+    <div class="panel">
+      <div class="panel-title">Strategy Builder</div>
+      <div class="row">
+        <input type="text" id="inp-strat-label" placeholder="label" style="width:80px">
+        <button class="green" onclick="saveStrategy()">Save Strategy</button>
+        <button class="red" onclick="clearStrategies()">Clear All</button>
+      </div>
+      <div id="strategy-list" style="margin-top:4px;max-height:80px;overflow-y:auto"></div>
+    </div>
+
+    <!-- Trade Mode -->
+    <div class="panel">
+      <div class="panel-title">Trade Mode</div>
+      <div class="radio-group row">
+        <label><input type="radio" name="trade-mode" value="Paper" checked onchange="onTradeMode()"> Paper</label>
+        <label><input type="radio" name="trade-mode" value="Live" onchange="onTradeMode()"> Live</label>
+      </div>
+      <div id="sub-live-broker" class="sub-panel" style="margin-top:4px">
+        <div class="row">
+          <label><input type="checkbox" id="chk-angel-en" checked> Angel</label>
+          <span class="dot off" id="dot-angel">●</span>
+          <label><input type="checkbox" id="chk-kotak-en" checked> Kotak</label>
+          <span class="dot off" id="dot-kotak">●</span>
+          <label><input type="checkbox" id="chk-dhan-en" checked> Dhan</label>
+          <span class="dot off" id="dot-dhan">●</span>
+        </div>
+        <div class="row">
+          <button class="blue" onclick="openAddAccountModal()">+ Sub-Account</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Output folder -->
+    <div class="panel">
+      <div class="panel-title">Output Folder</div>
+      <div class="row">
+        <span id="lbl-output-folder" style="color:#888;font-size:10px;flex:1">/tmp/live_trade_result</span>
+        <input type="text" id="inp-output-folder" placeholder="/tmp/live_trade_result" style="width:180px">
+        <button onclick="setOutputFolder()">Set</button>
+      </div>
+    </div>
+
+    <!-- Start / Stop -->
+    <div class="panel">
+      <div class="panel-title">Bot Control</div>
+      <div class="row">
+        <button class="green" onclick="startBot()" style="flex:1;padding:6px">▶ Start Bot</button>
+        <span class="dot off" id="ind-running" style="font-size:18px">●</span>
+        <button class="red" onclick="stopBot()" style="flex:1;padding:6px">■ Stop Bot</button>
+      </div>
+      <div id="status-bar" style="color:#ffd740;font-size:10px;margin-top:4px">Idle</div>
+    </div>
+
+    <!-- Log box -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Logs <button style="padding:2px 6px;float:right" onclick="clearLogs()">Clear</button></div>
+      <div id="log-box"></div>
+    </div>
+
+  </div><!-- /left-col -->
+
+  <!-- ─── RIGHT COLUMN ────────────────────────────────────── -->
+  <div id="right-col">
+
+    <div id="oc-slp-row">
+
+    <!-- Option Chain -->
+    <div class="panel" style="width:440px;flex-shrink:0">
+      <div class="panel-title">
+        Option Chain
+        <button id="btn-oc-refresh" style="padding:2px 8px;margin-left:8px" onclick="refreshOC()">Refresh</button>
+        <span id="lbl-oc-feed" style="color:#888;font-size:10px;margin-left:6px">Feed: --</span>
+      </div>
+      <table id="oc-table">
+        <thead><tr>
+          <th>CE LTP</th>
+          <th>Strike</th>
+          <th>PE LTP</th>
+        </tr></thead>
+        <tbody id="oc-body"></tbody>
+      </table>
+      <div id="oc-sel-label" style="font-size:10px;margin-top:3px;min-height:14px"></div>
+    </div>
+
+    <!-- Strike LTP Panel -->
+    <div class="panel" style="flex:1;min-width:280px;display:flex;flex-direction:column">
+      <div class="panel-title">
+        Strike LTP Panel
+        <button style="padding:2px 6px;margin-left:8px" class="red" onclick="clearStrikes()">Clear All</button>
+      </div>
+      <div id="strike-rows"></div>
+
+      <!-- Shared trade entry form -->
+      <div id="slp-form">
+        <div id="slp-selected" style="font-size:10px;min-height:14px">No strike selected</div>
+        <div class="row" style="margin-top:3px">
+          <div class="radio-group">
+            <label><input type="radio" name="slp-side" value="BUY" id="slp-side-buy" checked> BUY</label>
+            <label><input type="radio" name="slp-side" value="SELL" id="slp-side-sell"> SELL</label>
+          </div>
+          <label>Lots</label>
+          <input type="number" id="slp-lots" value="1" min="1" style="width:48px">
+          <div class="radio-group">
+            <label><input type="radio" name="slp-otype" value="MARKET" id="slp-mkt" checked onchange="onSlpOrderType()"> M</label>
+            <label><input type="radio" name="slp-otype" value="LIMIT" id="slp-lmt" onchange="onSlpOrderType()"> L</label>
+          </div>
+          <input type="number" id="slp-limit" value="0" placeholder="Limit ₹" style="width:70px;display:none">
+        </div>
+        <div class="row" style="margin-top:3px">
+          <label>SL pts</label>
+          <input type="number" id="slp-sl" value="50" style="width:60px">
+          <label>Target pts</label>
+          <input type="number" id="slp-tgt" value="100" style="width:60px">
+          <button class="amber" onclick="placeStrikeTrade()">Place Trade</button>
+        </div>
+      </div>
+    </div>
+
+    </div><!-- /oc-slp-row -->
+
+    <!-- Active Trades -->
+    <div class="panel">
+      <div class="panel-title">Active Trades</div>
+      <div class="pnl-bar">
+        <span style="color:#aaa">Cumulative P&amp;L:</span>
+        <span class="pnl-total neu" id="pnl-total">₹ 0.00</span>
+      </div>
+      <div class="t-header">
+        <span>Time</span><span>Type</span><span>Strike</span>
+        <span>Lots</span><span>Entry</span><span>LTP</span>
+        <span>SL</span><span>Target</span><span>P&amp;L</span>
+        <span>Status</span><span>Close</span><span>Apply</span>
+        <span>Add</span>
+      </div>
+      <div id="trade-rows"></div>
+    </div>
+
+  </div><!-- /right-col -->
+</div><!-- /main -->
+
+<!-- ═══════════════════ MODALS ════════════════════════════════ -->
+
+<!-- Login modal -->
+<div class="modal-overlay" id="modal-login">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-login-title">Login — Angelone</div>
+    <div id="modal-login-fields"></div>
+    <div id="modal-login-status" style="color:#ffd740;font-size:10px;min-height:14px;margin-top:4px"></div>
+    <div class="modal-btns">
+      <button class="green" onclick="doLogin()">Login</button>
+      <button onclick="closeModal('modal-login')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add sub-account modal -->
+<div class="modal-overlay" id="modal-add-account">
+  <div class="modal-box">
+    <div class="modal-title">Add Sub-Account (Copy Trading)</div>
+    <div class="modal-field">
+      <label>Broker</label>
+      <select id="modal-acct-broker" onchange="rebuildAcctFields()" style="width:140px">
+        <option value="angel">Angelone</option>
+        <option value="kotak">Kotak Neo</option>
+        <option value="dhan">Dhan HQ</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label>Label</label>
+      <input type="text" id="modal-acct-label" value="sub-1" style="width:100%">
+    </div>
+    <div id="modal-acct-fields"></div>
+    <div id="modal-acct-status" style="color:#ffd740;font-size:10px;min-height:14px;margin-top:4px"></div>
+    <div class="modal-btns">
+      <button class="blue" onclick="doAddAccount()">Add Account</button>
+      <button onclick="closeModal('modal-add-account')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ JAVASCRIPT ═══════════════════════════ -->
+<script>
+'use strict';
+
+// ── State ─────────────────────────────────────────────────────
+const state = {
+  ws: null,
+  reconnect_timer: null,
+  app_state: {},
+  oc_data: [],
+  oc_ltps: {},
+  strike_rows: {},
+  trade_rows: {},
+  selected_feed: 'Angel',
+};
+
+// Currently selected strike for the Strike LTP Panel trade form
+let _slpSelected = { token: null, opt_type: null, strike: null };
+
+// ── Clock ─────────────────────────────────────────────────────
+function tickClock() {
+  const now = new Date();
+  const ts = now.toLocaleTimeString('en-IN', {hour12: false});
+  const el = document.getElementById('clock');
+  if (el) el.textContent = ts;
+  const el2 = document.getElementById('clock-small');
+  if (el2) el2.textContent = now.toLocaleDateString('en-IN') + ' ' + ts;
+}
+setInterval(tickClock, 1000);
+tickClock();
+
+// ── WebSocket ─────────────────────────────────────────────────
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  state.ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+  state.ws.onopen = () => {
+    setWsStatus(true);
+    log('[WS] Connected');
+  };
+
+  state.ws.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      handleMsg(msg);
+    } catch(_) {}
+  };
+
+  state.ws.onclose = () => {
+    setWsStatus(false);
+    log('[WS] Disconnected — reconnecting in 3s…');
+    clearTimeout(state.reconnect_timer);
+    state.reconnect_timer = setTimeout(connectWS, 3000);
+  };
+
+  state.ws.onerror = () => { state.ws.close(); };
+}
+
+function setWsStatus(ok) {
+  const el = document.getElementById('ws-status');
+  el.textContent = ok ? '⬤ WS' : '⬤ WS';
+  el.className = ok ? 'connected' : 'disconnected';
+}
+
+// ── Message handler ───────────────────────────────────────────
+function handleMsg(msg) {
+  const t = msg.type;
+  if (t === 'full_state') { updateState(msg.state); return; }
+  if (t === 'log') { log(msg.message); return; }
+  if (t === 'status') { setStatus(msg.value); return; }
+  if (t === 'loading') { setLoading(msg.value); return; }
+
+  if (t === 'login_status') {
+    updateBrokerDot(msg.broker, msg.logged_in);
+    if (msg.message && !msg.logged_in) log(`❌ ${msg.broker}: ${msg.message}`);
+    if (msg.logged_in) log(`✅ ${msg.broker} login success`);
+    return;
+  }
+  if (t === 'broker_status') {
+    updateBrokerDot('angel', msg.angel);
+    updateBrokerDot('kotak', msg.kotak);
+    updateBrokerDot('dhan',  msg.dhan);
+    const anyLoggedIn = msg.angel || msg.kotak || msg.dhan || msg.any;
+    const anyDot = document.getElementById('ind-login');
+    if (anyDot) anyDot.className = 'dot ' + (anyLoggedIn ? 'on' : 'off');
+    _updateBrokerLoginBtn(anyLoggedIn);
+    return;
+  }
+  if (t === 'master_loaded' || t === 'master_status') {
+    const ok = (t === 'master_loaded' ? msg.status === 'ok' : msg.ok === true);
+    const dot = document.getElementById('ind-master');
+    if (dot) dot.className = 'dot ' + (ok ? 'on' : 'off');
+    const masterBtn = document.getElementById('btn-load-master');
+    if (masterBtn && ok) { masterBtn.className = 'green'; masterBtn.style.flexShrink = '0'; }
+    setLoading(false);
+    // ── NEW BLOCK: refresh full state after master loads so any cached
+    //    market LTPs (from a running Angel stream) populate the ticker.
+    if (ok && state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ cmd: 'get_state' }));
+    }
+    // ── END NEW BLOCK ──
+    return;
+  }
+  if (t === 'feed_status') { updateFeedStatus(msg.color); return; }
+  if (t === 'expiry_list') {
+    updateExpiryList(msg.expiries, msg.selected);
+    return;
+  }
+  if (t === 'oc_clear') {
+    document.getElementById('oc-body').innerHTML = '';
+    state.oc_data = []; state.oc_ltps = {};
+    document.getElementById('oc-sel-label').textContent = '';
+    return;
+  }
+  if (t === 'oc_data') { renderOC(msg.rows || msg.data || [], msg.atm); return; }
+  if (t === 'oc_ltp')  { updateOcLtp(msg.token, msg.ltp); return; }
+  if (t === 'oc_selection') { updateOcSelection(msg); return; }
+  if (t === 'market_ltp') { updateMarketLtp(msg.sym, msg.ltp, msg.chg, msg.pct); return; }
+  if (t === 'strike_row_add') { addStrikeRow(msg); return; }
+  if (t === 'strike_row_remove') { removeStrikeRow(msg.token); return; }
+  if (t === 'strike_panel_clear') { clearStrikeRows(); return; }
+  // Backend sends 'strike_ltp_update'; keep 'strike_ltp' for backwards-compat
+  if (t === 'strike_ltp' || t === 'strike_ltp_update') {
+    updateStrikeLtp(msg.token, msg.ltp, msg.pnl, msg.status); return;
+  }
+  if (t === 'trade_open') { addTradeRow(msg.token, msg.data || msg); return; }
+  // Backend sends 'trade_closed'; keep 'trade_close' for backwards-compat
+  if (t === 'trade_close' || t === 'trade_closed') { closeTradeRow(msg.token, msg.pnl); return; }
+  if (t === 'pnl_update') { updateTradePnl(msg.token, msg.ltp, msg.pnl); return; }
+  if (t === 'lots_update') {
+    const el = document.getElementById(`tlots-${msg.token}`);
+    if (el) el.textContent = msg.lots;
+    return;
+  }
+  if (t === 'trade_update') {
+    // Batch LTP/PnL refresh for all open positions
+    if (msg.positions) {
+      for (const [tok, pos] of Object.entries(msg.positions)) {
+        if (pos.ltp != null) updateTradePnl(tok, pos.ltp, pos.pnl || 0);
+      }
+    }
+    if (msg.pnl != null) {
+      const el = document.getElementById('pnl-total');
+      const v = parseFloat(msg.pnl) || 0;
+      el.textContent = `₹ ${v.toFixed(2)}`;
+      el.className = 'pnl-total ' + (v >= 0 ? 'up' : 'dn');
+    }
+    return;
+  }
+  if (t === 'bot_status') { setBotStatus(msg.running); return; }
+  if (t === 'strategies_update') { renderStrategies(msg.strategies); return; }
+  if (t === 'output_folder') {
+    document.getElementById('lbl-output-folder').textContent = msg.folder;
+    return;
+  }
+}
+
+// ── Full state update ─────────────────────────────────────────
+function updateState(s) {
+  state.app_state = s;
+
+  updateBrokerDot('angel', s.angel_logged_in);
+  updateBrokerDot('kotak', s.kotak_logged_in);
+  updateBrokerDot('dhan',  s.dhan_logged_in);
+  const loginDot = document.getElementById('ind-login');
+  if (loginDot) loginDot.className = 'dot ' + (s.is_logged_in ? 'on' : 'off');
+  _updateBrokerLoginBtn(s.angel_logged_in || s.kotak_logged_in || s.dhan_logged_in || s.is_logged_in);
+
+  setBotStatus(s.is_running);
+  setStatus(s.status || 'Idle');
+
+  setSelectVal('inp-index',   s.index);
+  setSelectVal('inp-interval', s.live_interval);
+  setInputVal('inp-spot-time', s.spot_time);
+  setInputVal('inp-entry-price', s.entry_price);
+  setInputVal('inp-tolerance', s.tolerance);
+  setInputVal('inp-sl', s.sl_points);
+  setInputVal('inp-tgt', s.target_points);
+  setInputVal('inp-lots', s.lots);
+  setSelectVal('inp-entry-mode', s.entry_mode);
+  setSelectVal('inp-bt-from', s.bt_from_date);
+  setSelectVal('inp-bt-to', s.bt_to_date);
+  setSelectVal('inp-bt-interval', s.bt_interval);
+
+  if (s.output_folder) {
+    document.getElementById('lbl-output-folder').textContent = s.output_folder;
+    document.getElementById('inp-output-folder').value = s.output_folder;
+  }
+
+  if (s.expiry_list && s.expiry_list.length)
+    updateExpiryList(s.expiry_list, s.expiry);
+
+  if (s.oc_data && s.oc_data.length) { renderOC(s.oc_data, null); }
+  if (s.oc_ltps) {
+    for (const [tok, ltp] of Object.entries(s.oc_ltps))
+      updateOcLtp(tok, ltp);
+  }
+
+  if (s.market_ltps) {
+    for (const [sym, d] of Object.entries(s.market_ltps))
+      updateMarketLtp(sym, d.ltp, d.chg, d.pct);
+  }
+
+  const feedLbl = document.getElementById('lbl-oc-feed');
+  if (feedLbl) feedLbl.textContent = `Feed: ${s.selected_feed || '--'}`;
+
+  if (s.strike_rows) {
+    for (const [tok, row] of Object.entries(s.strike_rows))
+      addStrikeRow({token:tok, strike:row.strike, opt_type:row.type, lot_size:row.lot_size, ltp:row.ltp});
+  }
+
+  // Use trade_rows (has correct sl price, side, target) over running_positions
+  const activeTokens = new Set();
+  if (s.trade_rows) {
+    for (const [tok, row] of Object.entries(s.trade_rows)) {
+      if ((row.status === 'RUNNING' || row.status === 'PENDING') && !document.getElementById(`trow-${tok}`)) {
+        addTradeRow(tok, row);
+        activeTokens.add(tok);
+      }
+    }
+  }
+  if (s.running_positions) {
+    for (const [tok, pos] of Object.entries(s.running_positions)) {
+      const trRow = s.trade_rows && s.trade_rows[tok];
+      if (trRow && trRow.status === 'CLOSED') continue;
+      if (!activeTokens.has(tok) && !document.getElementById(`trow-${tok}`)) addTradeRow(tok, pos);
+    }
+  }
+  if (s.cumulative_pnl !== undefined) {
+    const el = document.getElementById('pnl-total');
+    const v  = parseFloat(s.cumulative_pnl) || 0;
+    el.textContent = `₹ ${v.toFixed(2)}`;
+    el.className = 'pnl-total ' + (v >= 0 ? 'up' : 'dn');
+  }
+
+  if (s.strategies) renderStrategies(s.strategies);
+
+  if (s.feed_status) updateFeedStatus(s.feed_status);
+  if (s.master_loaded) {
+    const dot = document.getElementById('ind-master');
+    if (dot) dot.className = 'dot on';
+    const masterBtn = document.getElementById('btn-load-master');
+    if (masterBtn) { masterBtn.className = 'green'; masterBtn.style.flexShrink = '0'; }
+  }
+
+  if (s.logs && s.logs.length) {
+    const lb = document.getElementById('log-box');
+    lb.textContent = s.logs.join('');
+    lb.scrollTop = lb.scrollHeight;
+  }
+}
+
+// ── UI helpers ────────────────────────────────────────────────
+function setSelectVal(id, val) {
+  if (val === undefined || val === null) return;
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+function setInputVal(id, val) {
+  if (val === undefined || val === null) return;
+  const el = document.getElementById(id);
+  if (el) el.value = val;
+}
+function log(msg) {
+  const lb = document.getElementById('log-box');
+  lb.textContent += msg + '\n';
+  if (lb.textContent.split('\n').length > 600)
+    lb.textContent = lb.textContent.split('\n').slice(-400).join('\n');
+  lb.scrollTop = lb.scrollHeight;
+}
+function clearLogs() { document.getElementById('log-box').textContent = ''; }
+function setStatus(msg) { document.getElementById('status-bar').textContent = msg; }
+function setLoading(v) {
+  document.getElementById('loading-indicator').className = 'spinner' + (v ? ' visible' : '');
+}
+function setDot(id, on) {
+  const el = document.getElementById(id);
+  if (el) el.className = 'dot ' + (on ? 'on' : 'off');
+}
+function setBotStatus(running) {
+  setDot('ind-running', running);
+}
+function updateBrokerDot(broker, ok) {
+  setDot('dot-' + broker, ok);
+  const loginDot = document.getElementById('ind-login');
+  const anyOk = state.app_state.is_logged_in ||
+    state.app_state.angel_logged_in || state.app_state.kotak_logged_in || state.app_state.dhan_logged_in;
+  if (loginDot) loginDot.className = 'dot ' + (anyOk ? 'on' : 'off');
+  _updateBrokerLoginBtn(anyOk);
+}
+
+// ── Expiry ────────────────────────────────────────────────────
+function updateExpiryList(values, selected) {
+  const sel = document.getElementById('inp-expiry');
+  sel.innerHTML = '';
+  for (const v of values) {
+    const opt = document.createElement('option');
+    opt.value = opt.textContent = v;
+    if (v === selected) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+// ── Market LTP (ticker in top bar) ────────────────────────────
+function updateMarketLtp(sym, ltp, chg, pct) {
+  const cls = chg > 0 ? 'up' : chg < 0 ? 'dn' : 'neu';
+  document.querySelectorAll(`.tk-ltp[data-sym="${sym}"]`).forEach(el => {
+    el.textContent = parseFloat(ltp).toFixed(2);
+    el.className = `tk-ltp ${cls}`;
+  });
+  document.querySelectorAll(`.tk-pct[data-sym="${sym}"]`).forEach(el => {
+    el.textContent = `${pct >= 0 ? '+' : ''}${parseFloat(pct).toFixed(2)}%`;
+    el.className = `tk-pct ${cls}`;
+  });
+}
+
+// ── Option Chain ──────────────────────────────────────────────
+function renderOC(data, atm) {
+  if (!data || !Array.isArray(data)) return;
+  state.oc_data = data;
+  const tbody = document.getElementById('oc-body');
+  tbody.innerHTML = '';
+  for (const row of data) {
+    const tr = document.createElement('tr');
+    if (atm !== null && row.strike === atm) tr.classList.add('atm-row');
+    const ceLtp = state.oc_ltps[row.ce_token] !== undefined
+      ? parseFloat(state.oc_ltps[row.ce_token]).toFixed(2) : '--';
+    const peLtp = state.oc_ltps[row.pe_token] !== undefined
+      ? parseFloat(state.oc_ltps[row.pe_token]).toFixed(2) : '--';
+    const atmTag = (atm !== null && row.strike === atm) ? ' ATM' : '';
+
+    // CE cell: [B] [ltp] [S]
+    const ceTd = document.createElement('td');
+    ceTd.innerHTML = `
+      <div class="oc-ltp-cell">
+        <button class="b-btn green" title="Buy CE" onclick="ocQuickAdd(${row.strike},'CE','${row.ce_token}','${row.ce_sym}','BUY')">B</button>
+        <span class="ce-ltp" id="ocltp-${row.ce_token}">${ceLtp}</span>
+        <button class="b-btn red" title="Sell CE" onclick="ocQuickAdd(${row.strike},'CE','${row.ce_token}','${row.ce_sym}','SELL')">S</button>
+      </div>`;
+
+    // Strike cell
+    const strikeTd = document.createElement('td');
+    strikeTd.textContent = `${row.strike.toLocaleString()}${atmTag}`;
+
+    // PE cell: [B] [ltp] [S]
+    const peTd = document.createElement('td');
+    peTd.innerHTML = `
+      <div class="oc-ltp-cell">
+        <button class="b-btn green" title="Buy PE" onclick="ocQuickAdd(${row.strike},'PE','${row.pe_token}','${row.pe_sym}','BUY')">B</button>
+        <span class="pe-ltp" id="ocltp-${row.pe_token}">${peLtp}</span>
+        <button class="b-btn red" title="Sell PE" onclick="ocQuickAdd(${row.strike},'PE','${row.pe_token}','${row.pe_sym}','SELL')">S</button>
+      </div>`;
+
+    tr.appendChild(ceTd);
+    tr.appendChild(strikeTd);
+    tr.appendChild(peTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function updateOcLtp(token, ltp) {
+  state.oc_ltps[token] = ltp;
+  const el = document.getElementById(`ocltp-${token}`);
+  if (el) el.textContent = parseFloat(ltp).toFixed(2);
+}
+
+let _ocSelected = {};
+function selectOC(strike, type, token, sym) {
+  _ocSelected = {strike, type, token, sym};
+  const label = document.getElementById('oc-sel-label');
+  label.textContent = `Selected: ${strike} ${type}  (${sym})`;
+  fetch('/api/option_chain/select', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({token, strike, opt_type:type, symbol:sym})
+  });
+}
+
+// B/S click in OC: add to panel and pre-fill trade form
+function ocQuickAdd(strike, type, token, sym, side) {
+  // Guard: Auto mode requires bot to be running before adding a strike
+  const isAuto    = document.querySelector('input[name="exec-mode"]:checked')?.value === 'Auto';
+  const isRunning = document.getElementById('ind-running')?.classList.contains('on');
+  if (isAuto && !isRunning) {
+    log('❌ Please start the Bot before placing a trade');
+    return;
+  }
+
+  // Update selection
+  _ocSelected = {strike, type, token, sym};
+  document.getElementById('oc-sel-label').textContent = `Selected: ${strike} ${type} (${sym})`;
+
+  // Set the trade form selection
+  _slpSelected = {token, opt_type: type, strike};
+  document.getElementById('slp-selected').textContent = `${strike} ${type} (${sym})`;
+  // Pre-set side
+  const sideEl = document.getElementById(side === 'BUY' ? 'slp-side-buy' : 'slp-side-sell');
+  if (sideEl) sideEl.checked = true;
+
+  // Tell server selection
+  apiFetch('/api/option_chain/select', 'POST', {token, strike, opt_type:type, symbol:sym});
+
+  // Add strike to panel
+  apiFetch('/api/option_chain/add_strike', 'POST', {token, strike, opt_type:type, symbol:sym, side})
+    .catch(e => log(`❌ ${e.message}`));
+
+  // Scroll to Strike LTP panel
+  document.getElementById('slp-form').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+function updateOcSelection(msg) {
+  _ocSelected = {strike:msg.strike, type:msg.opt_type, token:msg.token, sym:msg.symbol};
+  document.getElementById('oc-sel-label').textContent =
+    `Selected: ${msg.strike} ${msg.opt_type}  (${msg.symbol})`;
+}
+
+// ── Strike LTP Panel ──────────────────────────────────────────
+function addStrikeRow(msg) {
+  const container = document.getElementById('strike-rows');
+  if (document.getElementById(`srow-${msg.token}`)) return;
+  const div = document.createElement('div');
+  div.className = 's-row';
+  div.id = `srow-${msg.token}`;
+  div.innerHTML = `
+    <span class="s-name" style="cursor:pointer" title="Select" onclick="selectSlpStrike('${msg.token}','${msg.opt_type||''}','${msg.strike||''}','${msg.opt_type||''}')">${msg.strike}${msg.opt_type}</span>
+    <span class="s-ltp ${msg.opt_type==='CE'?'ce-ltp':'pe-ltp'}" id="sltp-${msg.token}">${msg.ltp ? parseFloat(msg.ltp).toFixed(2) : '--'}</span>
+    <button style="padding:1px 4px;color:red;background:none;font-size:11px" onclick="removeStrike('${msg.token}')">✕</button>`;
+  container.appendChild(div);
+  state.strike_rows[msg.token] = msg;
+}
+
+function selectSlpStrike(token, opt_type, strike, sym) {
+  _slpSelected = {token, opt_type, strike};
+  document.getElementById('slp-selected').textContent =
+    `${strike} ${opt_type}` + (sym && sym !== opt_type ? ` (${sym})` : '');
+  // Auto-fill limit price from current LTP when LIMIT order type is already selected
+  if (document.getElementById('slp-lmt').checked) {
+    const ltpEl = document.getElementById(`sltp-${token}`);
+    const ltpVal = ltpEl ? parseFloat(ltpEl.textContent) : 0;
+    if (ltpVal > 0) document.getElementById('slp-limit').value = ltpVal.toFixed(2);
+  }
+}
+
+function removeStrikeRow(token) {
+  const el = document.getElementById(`srow-${token}`);
+  if (el) el.remove();
+  delete state.strike_rows[token];
+}
+
+function clearStrikeRows() {
+  document.getElementById('strike-rows').innerHTML = '';
+  state.strike_rows = {};
+}
+
+function updateStrikeLtp(token, ltp, pnl, status) {
+  // Strike LTP Panel row
+  const el = document.getElementById(`sltp-${token}`);
+  if (el) {
+    el.textContent = parseFloat(ltp).toFixed(2);
+    if (pnl !== undefined) el.className = 's-ltp ' + (pnl >= 0 ? 'up' : 'dn');
+  }
+  // Also keep Active Trades LTP column live
+  const tradeLtpEl = document.getElementById(`tltp-${token}`);
+  if (tradeLtpEl) {
+    tradeLtpEl.textContent = parseFloat(ltp).toFixed(2);
+    tradeLtpEl.className = pnl != null ? (pnl >= 0 ? 'up' : 'dn') : tradeLtpEl.className;
+  }
+  // Update Active Trades PnL if provided
+  if (pnl != null) {
+    const pnlEl = document.getElementById(`tpnl-${token}`);
+    if (pnlEl) { pnlEl.textContent = parseFloat(pnl).toFixed(2); pnlEl.className = 't-pnl ' + (pnl >= 0 ? 'pos' : 'neg'); }
+  }
+}
+
+// Strike LTP Panel: show/hide limit price input, and seed it with current LTP
+function onSlpOrderType() {
+  const isLimit = document.getElementById('slp-lmt').checked;
+  document.getElementById('slp-limit').style.display = isLimit ? '' : 'none';
+  // When switching to LIMIT, pre-fill the price with the selected strike's live LTP
+  if (isLimit && _slpSelected && _slpSelected.token) {
+    const ltpEl = document.getElementById(`sltp-${_slpSelected.token}`);
+    const ltpVal = ltpEl ? parseFloat(ltpEl.textContent) : 0;
+    if (ltpVal > 0) document.getElementById('slp-limit').value = ltpVal.toFixed(2);
+  }
+}
+
+// Place trade from Strike LTP Panel form
+function placeStrikeTrade() {
+  if (!_slpSelected.token) { log('❌ No strike selected in Strike LTP Panel'); return; }
+  const side      = document.querySelector('input[name="slp-side"]:checked').value;
+  const lots      = parseInt(document.getElementById('slp-lots').value) || 1;
+  const orderType = document.getElementById('slp-lmt').checked ? 'LIMIT' : 'MARKET';
+  const limit     = parseFloat(document.getElementById('slp-limit').value) || 0;
+  const sl        = parseFloat(document.getElementById('slp-sl').value) || 50;
+  const tgt       = parseFloat(document.getElementById('slp-tgt').value) || 100;
+
+  // Read the live LTP currently displayed for this strike and send it with the request.
+  // The backend uses this as the primary price source for MARKET orders, eliminating
+  // the fragile server-side re-fetch that produces LTP=0 when the Angel API times out.
+  const ltpEl     = document.getElementById(`sltp-${_slpSelected.token}`);
+  const currentLtp = ltpEl ? (parseFloat(ltpEl.textContent) || 0) : 0;
+
+  if (sl < 0) { log('❌ SL cannot be negative — please enter a valid SL value'); return; }
+  apiFetch('/api/trade/place_manual', 'POST', {
+    token: _slpSelected.token,
+    opt_type: _slpSelected.opt_type,
+    strike: _slpSelected.strike ? parseInt(_slpSelected.strike) : null,
+    side, lots, order_type: orderType,
+    limit_price: limit, sl_pts: sl, tgt_pts: tgt,
+    current_ltp: currentLtp,
+  })
+  .then(() => {
+    log(`✅ Trade sent: ${_slpSelected.strike} ${_slpSelected.opt_type} ${side} ${lots} lot(s)`);
+    // Reset order type to MARKET and clear limit price field
+    document.getElementById('slp-mkt').checked = true;
+    document.getElementById('slp-limit').value = '';
+    document.getElementById('slp-limit').style.display = 'none';
+    // Fallback: request a full-state refresh after 600 ms so the Active Trades
+    // row appears even if the direct trade_open WS broadcast is delayed.
+    setTimeout(() => {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN)
+        state.ws.send(JSON.stringify({cmd: 'get_state'}));
+    }, 600);
+  })
+  .catch(e => log(`❌ ${e.message}`));
+}
+
+// ── Trade Panel ───────────────────────────────────────────────
+function addTradeRow(token, data) {
+  const container = document.getElementById('trade-rows');
+  const existing = document.getElementById(`trow-${token}`);
+  if (existing) {
+    const statEl = existing.querySelector(`#tstat-${token}`);
+    if (statEl && statEl.textContent === 'CLOSED') {
+      existing.remove();
+    } else {
+      return;
+    }
+  }
+  const tradeSide = (data.side || data.trade_side || 'BUY').toUpperCase();
+  const div = document.createElement('div');
+  div.className = 't-row';
+  div.id = `trow-${token}`;
+  div.dataset.side = tradeSide;
+  const lots = data.lots !== undefined ? data.lots : (data.qty || data.Qty || 0);
+  const rawTime = data.EntryTime || data.entry_time || '--';
+  const dispTime = rawTime.includes(' ') ? rawTime.split(' ')[1].substring(0, 8) : rawTime.substring(0, 8);
+  const rowStatus = data.status || 'RUNNING';
+  const statColor = rowStatus === 'PENDING' ? '#ffb300' : '#aaa';
+  const ltpDisplay = parseFloat(data.ltp || data.entry_price || data.EntryPrice || 0).toFixed(2);
+  div.innerHTML = `
+    <span title="${rawTime}">${dispTime}</span>
+    <span style="color:${tradeSide === 'SELL' ? '#ff5252' : '#00e676'}">${tradeSide}</span>
+    <span class="t-strike" title="${data.Symbol || data.instrument || ''}">${data.Symbol || data.instrument || '--'}</span>
+    <span id="tlots-${token}">${lots}</span>
+    <span id="tentry-${token}">${parseFloat(data.EntryPrice || data.entry_price || 0).toFixed(2)}</span>
+    <span id="tltp-${token}" class="neu">${ltpDisplay}</span>
+    <input type="number" id="tsl-${token}" value="${parseFloat(data.sl || 0).toFixed(2)}" style="width:100%">
+    <input type="number" id="ttgt-${token}" value="${parseFloat(data.target || data.Target_Points || 0).toFixed(2)}" style="width:100%">
+    <span id="tpnl-${token}" class="t-pnl neu">0.00</span>
+    <span id="tstat-${token}" style="color:${statColor}">${rowStatus}</span>
+    <button class="red" style="padding:2px 4px;font-size:10px" onclick="closeTradeBtn('${token}')">✕</button>
+    <button class="blue" style="padding:2px 4px;font-size:10px" onclick="applySlTgt('${token}')">✓</button>
+    <div class="t-add-ctrl">
+      <button class="green" onclick="addLotsToTrade('${token}')">+</button>
+      <input type="number" id="tadd-${token}" value="1" min="1">
+      <button class="red" onclick="removeLotsFromTrade('${token}')">-</button>
+    </div>`;
+  container.appendChild(div);
+}
+
+function sortTradeRows() {
+  const container = document.getElementById('trade-rows');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.t-row'));
+  const active = rows.filter(r => {
+    const s = r.querySelector('[id^="tstat-"]');
+    return s && (s.textContent === 'RUNNING' || s.textContent === 'PENDING');
+  });
+  const closed = rows.filter(r => {
+    const s = r.querySelector('[id^="tstat-"]');
+    return !s || s.textContent === 'CLOSED';
+  });
+  [...active, ...closed].forEach(r => container.appendChild(r));
+}
+
+function closeTradeRow(token, pnl) {
+  const el = document.getElementById(`trow-${token}`);
+  if (!el) return;
+  // Update P&L
+  const pnlEl = el.querySelector(`#tpnl-${token}`);
+  const pnlVal = parseFloat(pnl || 0);
+  if (pnlEl) { pnlEl.textContent = pnlVal.toFixed(2); pnlEl.className = 't-pnl ' + (pnlVal >= 0 ? 'pos' : 'neg'); }
+  // Mark status CLOSED
+  const statEl = el.querySelector(`#tstat-${token}`);
+  if (statEl) { statEl.textContent = 'CLOSED'; statEl.style.color = '#ff5252'; }
+  // Zero out SL and Target, disable inputs
+  const slEl  = document.getElementById(`tsl-${token}`);
+  const tgtEl = document.getElementById(`ttgt-${token}`);
+  if (slEl)  { slEl.value = '0'; slEl.disabled = true; }
+  if (tgtEl) { tgtEl.value = '0'; tgtEl.disabled = true; }
+  // Hide action buttons (Close / Apply / Add controls)
+  el.querySelectorAll('button').forEach(b => b.style.display = 'none');
+  el.style.opacity = '0.55';
+  // Re-sort so all RUNNING/PENDING rows stay at top and this CLOSED row goes last
+  sortTradeRows();
+  // Row stays until page reload (EOD) — do NOT remove
+}
+
+function updateTradePnl(token, ltp, pnl) {
+  const ltpEl = document.getElementById(`tltp-${token}`);
+  if (ltpEl) { ltpEl.textContent = parseFloat(ltp).toFixed(2); ltpEl.className = pnl >= 0 ? 'up' : 'dn'; }
+  const pnlEl = document.getElementById(`tpnl-${token}`);
+  if (pnlEl) { pnlEl.textContent = parseFloat(pnl).toFixed(2); pnlEl.className = 't-pnl ' + (pnl >= 0 ? 'pos' : 'neg'); }
+  // Limit order filled — first real LTP tick transitions PENDING → RUNNING
+  const statEl = document.getElementById(`tstat-${token}`);
+  if (statEl && statEl.textContent === 'PENDING') {
+    statEl.textContent = 'RUNNING';
+    statEl.style.color = '#aaa';
+  }
+}
+
+// Add / Remove lots from an open trade
+function addLotsToTrade(token) {
+  const n = parseInt(document.getElementById(`tadd-${token}`).value) || 1;
+  apiFetch('/api/trade/add_lots', 'POST', {token, lots: n})
+    .catch(e => log(`❌ ${e.message}`));
+  // Do NOT update lotsEl here — the server broadcasts lots_update via WS with the correct count.
+  // Updating here too caused a race condition where WS fires first (sets to N+1) then .then()
+  // fires and adds again, displaying N+2.
+}
+
+function removeLotsFromTrade(token) {
+  const n = parseInt(document.getElementById(`tadd-${token}`).value) || 1;
+  apiFetch('/api/trade/remove_lots', 'POST', {token, lots: n})
+    .catch(e => log(`❌ ${e.message}`));
+  // Do NOT update lotsEl here — the server broadcasts lots_update via WS with the correct count.
+}
+
+// ── Legacy strikes builder ────────────────────────────────────
+const LEGACY_LEVELS = ['ATM', '+1', '-1', '+2', '-2'];
+function buildLegacyRows() {
+  const container = document.getElementById('legacy-rows');
+  if (!container) return;
+  container.innerHTML = '';
+  for (const lv of LEGACY_LEVELS) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.cssText = 'margin-bottom:2px;font-size:11px';
+    row.innerHTML = `
+      <label style="display:flex;align-items:center;gap:4px;color:#ccc;width:80px">
+        <input type="checkbox" id="leg-${lv}" ${lv==='ATM'?'checked':''}>
+        <span>${lv}</span>
+      </label>`;
+    container.appendChild(row);
+  }
+}
+buildLegacyRows();
+
+// ── Relative strikes builder ──────────────────────────────────
+const RELATIVE_LEVELS = ['ATM', '+1', '-1', '+2', '-2', '+3', '-3'];
+function buildRelativeRows() {
+  const container = document.getElementById('relative-rows');
+  if (!container) return;
+  container.innerHTML = '';
+  for (const lv of RELATIVE_LEVELS) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.cssText = 'margin-bottom:2px;font-size:11px';
+    row.innerHTML = `
+      <span style="width:55px;color:#ccc">${lv}</span>
+      <label style="width:40px;text-align:center">
+        <input type="checkbox" id="rel-${lv}-CE" ${lv==='ATM'?'checked':''}> CE
+      </label>
+      <label style="width:40px;text-align:center">
+        <input type="checkbox" id="rel-${lv}-PE" ${lv==='ATM'?'checked':''}> PE
+      </label>`;
+    container.appendChild(row);
+  }
+  // Update step info label
+  const idx = document.getElementById('inp-index')?.value?.toUpperCase() || 'NIFTY';
+  const step = (idx === 'NIFTY' || idx === 'CRUDEOIL') ? 50 : 100;
+  const lbl = document.getElementById('lbl-step-info');
+  if (lbl) lbl.textContent = `1 unit = ${step} pts (${idx})`;
+}
+buildRelativeRows();
+
+// ── Show/hide sub-panels ───────────────────────────────────────
+function onSpotMode() {
+  const val = document.querySelector('input[name="spot-mode"]:checked').value;
+  document.getElementById('sub-ema').className = 'sub-panel' + (val === 'EMA_CROSS' ? ' visible' : '');
+  document.getElementById('sub-pdh').className = 'sub-panel' + (val === 'PDH_PDL' ? ' visible' : '');
+}
+
+function onEntryMode() {
+  const val = document.getElementById('inp-entry-mode').value;
+  document.getElementById('sub-candle-sl').className = 'sub-panel' + (val === 'PRICE_BAND' ? ' visible' : '');
+}
+onEntryMode();
+
+function onTslChange() {
+  const checked = document.getElementById('chk-tsl').checked;
+  document.getElementById('sub-tsl-row').style.display = checked ? '' : 'none';
+}
+
+function onTradeMode() {
+  const val = document.querySelector('input[name="trade-mode"]:checked').value;
+  document.getElementById('sub-live-broker').className = 'sub-panel' + (val === 'Live' ? ' visible' : '');
+}
+
+function onStrikeMode() {
+  const val = document.querySelector('input[name="strike-mode"]:checked').value;
+  document.getElementById('sub-legacy').className      = 'sub-panel' + (val === 'LEGACY' ? ' visible' : '');
+  document.getElementById('sub-relative').className    = 'sub-panel' + (val === 'RELATIVE' ? ' visible' : '');
+  document.getElementById('sub-custom-range').className= 'sub-panel' + (val === 'CUSTOM_RANGE' ? ' visible' : '');
+}
+
+function onIndexChange() {
+  const idx = document.getElementById('inp-index').value;
+  const lotMap = {NIFTY:65, BANKNIFTY:30, SENSEX:20, CRUDEOIL:1};
+  document.getElementById('lbl-lot-info').textContent = `lot=${lotMap[idx]||1}`;
+  // Rebuild relative rows to update the step size label
+  buildRelativeRows();
+  // Tell backend to update index and reload expiry list
+  apiFetch('/api/set_index', 'POST', {index: idx})
+    .then(r => { if (r && r.ok) log(`Index set to ${idx} — loading expiries…`); })
+    .catch(() => {});
+}
+onIndexChange();
+
+function onExpiryChange() {
+  const expiry = document.getElementById('inp-expiry').value;
+  if (!expiry) return;
+  apiFetch('/api/set_expiry', 'POST', {expiry})
+    .then(r => { if (r && r.ok) log(`Expiry set to ${expiry} — refreshing OC…`); })
+    .catch(() => {});
+}
+
+function onExecMode() { /* for future use */ }
+
+// ── Feed status ───────────────────────────────────────────────
+function updateFeedStatus(color) {
+  const dot = document.getElementById('ind-feed');
+  const btn = document.getElementById('btn-connect-feed');
+  if (dot) dot.className = 'dot ' + (color === 'green' ? 'on' : color === 'orange' ? 'busy' : 'off');
+  if (btn) {
+    btn.classList.remove('green', 'blue', 'red', 'amber', 'cyan');
+    btn.classList.add(color === 'green' ? 'green' : color === 'red' ? 'red' : 'blue');
+  }
+}
+
+// ── Font size cycle: 100% → 115% → 130% → 100% ──────────────
+const _FONT_SCALES = [1, 1.15, 1.30];
+function _applyFontScale(scale) {
+  document.body.style.zoom = scale;
+  const btn = document.getElementById('font-btn');
+  if (btn) {
+    btn.style.fontWeight = scale > 1 ? '900' : '700';
+    btn.title = scale === 1 ? 'Font: Normal — click to increase' :
+                scale === 1.15 ? 'Font: Large — click to increase' :
+                'Font: Largest — click to reset';
+  }
+  localStorage.setItem('fontScale', scale);
+}
+function cycleFontSize() {
+  const cur = parseFloat(localStorage.getItem('fontScale') || '1');
+  const idx = _FONT_SCALES.findIndex(s => Math.abs(s - cur) < 0.01);
+  _applyFontScale(_FONT_SCALES[(idx + 1) % _FONT_SCALES.length]);
+}
+(function applyStoredFontScale() {
+  _applyFontScale(parseFloat(localStorage.getItem('fontScale') || '1'));
+})();
+
+// ── Theme cycle: dark → bluish → light-grey → light ──────────
+const _THEMES = ['dark', 'bluish', 'light-grey', 'light'];
+const _THEME_ICONS = { dark: '🌙', bluish: '🔵', 'light-grey': '🩶', light: '☀️' };
+function _applyTheme(name) {
+  document.body.classList.remove('light', 'bluish', 'light-grey');
+  if (name !== 'dark') document.body.classList.add(name);
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.textContent = _THEME_ICONS[name] || '🌙';
+  localStorage.setItem('theme', name);
+}
+function toggleTheme() {
+  const cur = localStorage.getItem('theme') || 'dark';
+  const idx = _THEMES.indexOf(cur);
+  _applyTheme(_THEMES[(idx + 1) % _THEMES.length]);
+}
+(function applyStoredTheme() {
+  const saved = localStorage.getItem('theme') || 'dark';
+  _applyTheme(saved);
+})();
+
+// ── Strategies ────────────────────────────────────────────────
+function renderStrategies(list) {
+  const container = document.getElementById('strategy-list');
+  container.innerHTML = '';
+  for (let i=0; i<list.length; i++) {
+    const s = list[i];
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex;align-items:center;gap:4px;padding:2px 0;border-bottom:1px solid #333;font-size:10px';
+    div.innerHTML = `<span style="flex:1;color:#ccc">${s.label||'?'} | ${s.entry_mode||''} | SL=${s.sl_points||0} Tgt=${s.target_points||0}</span>
+      <button style="padding:1px 5px;color:red;background:none" onclick="deleteStrategy(${i})">✕</button>`;
+    container.appendChild(div);
+  }
+}
+
+function saveStrategy() {
+  const label = document.getElementById('inp-strat-label').value.trim() || 'strategy';
+  const body = {
+    label, entry_mode: document.getElementById('inp-entry-mode').value,
+    entry_price: document.getElementById('inp-entry-price').value,
+    tolerance:   document.getElementById('inp-tolerance').value,
+    sl_points:   document.getElementById('inp-sl').value,
+    target_points: document.getElementById('inp-tgt').value,
+    enable_tsl:  document.getElementById('chk-tsl').checked,
+    tsl_step:    parseFloat(document.getElementById('inp-tsl-step').value)||10,
+    gexp_override: document.getElementById('chk-gexp').checked,
+    gexp_method: document.getElementById('inp-gexp-method').value,
+    gexp_sl_pct: parseFloat(document.getElementById('inp-gexp-sl').value)||30,
+    gexp_rr:     parseFloat(document.getElementById('inp-gexp-rr').value)||3,
+    gexp_tsl_step: 20,
+  };
+  apiFetch('/api/strategy/save', 'POST', body).then(() => log(`✅ Strategy '${label}' saved`));
+}
+
+function clearStrategies() {
+  const list = state.app_state.strategies || [];
+  for (let i=list.length-1; i>=0; i--)
+    apiFetch(`/api/strategy/${i}`, 'DELETE');
+}
+
+function deleteStrategy(idx) {
+  apiFetch(`/api/strategy/${idx}`, 'DELETE').then(() => log(`Deleted strategy ${idx}`));
+}
+
+// ── Login modal ───────────────────────────────────────────────
+const BROKER_FIELDS = {
+  angel: [['API Key','api_key','text'],['Client ID','client_id','text'],['PIN','pin','password'],['TOTP Secret','totp_secret','text']],
+  kotak: [['Consumer Key','consumer_key','text'],['Mobile No','mobile_no','text'],['UCC','ucc','text'],['MPIN','mpin','password'],['TOTP Secret','totp_secret','text']],
+  dhan:  [['Client ID','client_id','text'],['Access Token','access_token','password']],
+};
+const BROKER_COLORS = {angel:'#00e676', kotak:'#ff9800', dhan:'#29b6f6'};
+
+function openLoginModal() {
+  const broker = document.getElementById('sel-broker').value;
+  const title = document.getElementById('modal-login-title');
+  title.textContent = `Login — ${{'angel':'Angelone','kotak':'Kotak Neo','dhan':'Dhan HQ'}[broker]}`;
+  title.style.color = BROKER_COLORS[broker] || '#00bcd4';
+  const container = document.getElementById('modal-login-fields');
+  container.innerHTML = '';
+  for (const [label, key, type] of (BROKER_FIELDS[broker]||[])) {
+    const div = document.createElement('div');
+    div.className = 'modal-field';
+    div.innerHTML = `<label>${label}</label><input type="${type}" id="lf-${key}" style="width:100%" placeholder="${label}">`;
+    container.appendChild(div);
+  }
+  document.getElementById('modal-login-status').textContent = '';
+  document.getElementById('modal-login').classList.add('open');
+}
+
+async function doLogin() {
+  const broker = document.getElementById('sel-broker').value;
+  const creds = {};
+  for (const [, key, ] of (BROKER_FIELDS[broker]||[])) {
+    const el = document.getElementById(`lf-${key}`);
+    if (el) creds[key] = el.value.trim();
+  }
+  const statusEl = document.getElementById('modal-login-status');
+  statusEl.textContent = 'Connecting…';
+  statusEl.style.color = '#ffd740';
+  try {
+    await apiFetch('/api/login', 'POST', {broker, credentials: creds});
+    statusEl.textContent = 'Login request sent…';
+    setTimeout(() => closeModal('modal-login'), 1500);
+  } catch(e) {
+    statusEl.textContent = `Error: ${e.message}`;
+    statusEl.style.color = '#ff5252';
+  }
+}
+
+// Web app login — handles 409 "User already logged in"
+async function doWebLogin(username, password) {
+  try {
+    const resp = await fetch('/api/web_login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username, password}),
+    });
+    if (resp.status === 409) {
+      return {ok: false, message: 'User already logged in from another session'};
+    }
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      return {ok: false, message: data.detail || 'Login failed'};
+    }
+    return {ok: true};
+  } catch(e) {
+    return {ok: false, message: e.message};
+  }
+}
+
+// ── Broker logoff ─────────────────────────────────────────────
+async function doBrokerLogoff() {
+  const broker = document.getElementById('sel-broker').value;
+  try {
+    await apiFetch('/api/logout', 'POST', {broker});
+    log(`🔌 ${broker} logged off`);
+    // OC and strike panel will be cleared via WS oc_clear / strike_panel_clear
+    // messages if all brokers are now logged out. Also reset selection labels.
+    document.getElementById('oc-sel-label').textContent = '';
+    document.getElementById('slp-selected').textContent = 'No strike selected';
+    _slpSelected = {};
+    _ocSelected  = {};
+  } catch(e) {
+    log(`❌ Logoff error: ${e.message}`);
+  }
+}
+
+function _updateBrokerLoginBtn(anyLoggedIn) {
+  const loginBtn  = document.getElementById('btn-broker-login');
+  const logoffBtn = document.getElementById('btn-broker-logoff');
+  if (loginBtn)  loginBtn.style.display  = anyLoggedIn ? 'none' : '';
+  if (logoffBtn) logoffBtn.style.display = anyLoggedIn ? '' : 'none';
+}
+
+// ── Web logout ────────────────────────────────────────────────
+async function doWebLogout() {
+  try {
+    await apiFetch('/api/web_logout', 'POST');
+  } catch(_) {}
+  window.location.href = '/login';
+}
+
+// ── Add sub-account modal ─────────────────────────────────────
+function openAddAccountModal() {
+  document.getElementById('modal-add-account').classList.add('open');
+  rebuildAcctFields();
+}
+
+function rebuildAcctFields() {
+  const broker = document.getElementById('modal-acct-broker').value;
+  const container = document.getElementById('modal-acct-fields');
+  container.innerHTML = '';
+  for (const [label, key, type] of (BROKER_FIELDS[broker]||[])) {
+    const div = document.createElement('div');
+    div.className = 'modal-field';
+    div.innerHTML = `<label>${label}</label><input type="${type}" id="acf-${key}" style="width:100%" placeholder="${label}">`;
+    container.appendChild(div);
+  }
+}
+
+async function doAddAccount() {
+  const broker = document.getElementById('modal-acct-broker').value;
+  const label  = document.getElementById('modal-acct-label').value.trim() || 'sub';
+  const creds  = {};
+  for (const [, key,] of (BROKER_FIELDS[broker]||[])) {
+    const el = document.getElementById(`acf-${key}`);
+    if (el) creds[key] = el.value.trim();
+  }
+  const statusEl = document.getElementById('modal-acct-status');
+  statusEl.textContent = 'Authenticating…';
+  try {
+    await apiFetch('/api/accounts/add', 'POST', {broker, label, credentials: creds});
+    statusEl.textContent = 'Sent — check logs';
+    setTimeout(() => closeModal('modal-add-account'), 1500);
+  } catch(e) {
+    statusEl.textContent = `Error: ${e.message}`;
+    statusEl.style.color = '#ff5252';
+  }
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+// ── API calls ─────────────────────────────────────────────────
+function apiFetch(url, method='GET', body=null) {
+  const opts = { method, headers: {}, credentials: 'include' };
+  if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  return fetch(url, opts).then(r => {
+    if (!r.ok) return r.json().then(d => Promise.reject(new Error(d.detail || r.statusText)));
+    return r.json();
+  });
+}
+
+// ── Action buttons ────────────────────────────────────────────
+function loadMaster() {
+  setLoading(true);
+  apiFetch('/api/load_master', 'POST').then(() => log('Loading instrument master…'));
+}
+
+function connectFeed() {
+  const broker = document.getElementById('sel-feed').value;
+  apiFetch('/api/bot/connect_feed', 'POST', {broker})
+    .then(() => log(`Connecting ${broker} feed…`));
+}
+
+function refreshOC() {
+  const btn = document.getElementById('btn-oc-refresh');
+  if (btn) { btn.disabled = true; btn.textContent = '↻ …'; }
+  apiFetch('/api/option_chain/refresh', 'POST')
+    .then(() => log('✅ Option chain refreshed'))
+    .catch(e => log(`❌ Refresh error: ${e.message}`))
+    .finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; } });
+}
+
+function punchTrade(token, side) {
+  apiFetch(`/api/trade/close/${token}`, 'POST').then(() => log(`${side} trade for ${token}`));
+}
+
+function closeTradeBtn(token) {
+  apiFetch(`/api/trade/close/${token}`, 'POST').then(() => log(`Closing trade ${token}`));
+}
+
+function applySlTgt(token) {
+  const sl    = parseFloat(document.getElementById(`tsl-${token}`).value);
+  const tgt   = parseFloat(document.getElementById(`ttgt-${token}`).value);
+  const entry = parseFloat(document.getElementById(`tentry-${token}`)?.textContent || 0);
+  const row   = document.getElementById(`trow-${token}`);
+  const side  = (row?.dataset?.side || 'BUY').toUpperCase();
+
+  if (isNaN(sl) || isNaN(tgt)) { log('❌ Invalid SL or Target value'); return; }
+  if (sl < 0)  { log('❌ SL cannot be negative'); return; }
+
+  if (entry > 0) {
+    if (side === 'BUY') {
+      if (sl >= entry) { log(`❌ BUY trade: SL (${sl}) must be less than entry price (${entry})`); return; }
+      if (tgt <= entry) { log(`❌ BUY trade: Target (${tgt}) must be greater than entry price (${entry})`); return; }
+    } else {
+      if (sl <= entry) { log(`❌ SELL trade: SL (${sl}) must be greater than entry price (${entry})`); return; }
+      if (tgt >= entry) { log(`❌ SELL trade: Target (${tgt}) must be less than entry price (${entry})`); return; }
+    }
+  }
+
+  apiFetch('/api/trade/update_sl_tgt', 'POST', {token, sl, tgt})
+    .then(() => log(`✅ SL/Target updated → SL: ${sl}  Target: ${tgt}`))
+    .catch(e => log(`❌ Update failed: ${e.message}`));
+}
+
+function removeStrike(token) {
+  apiFetch(`/api/strikes/remove/${token}`, 'POST').then(() => {});
+}
+
+function clearStrikes() {
+  apiFetch('/api/strikes/clear', 'POST').then(() => {});
+}
+
+function startBot() {
+  // Guard: must be logged in to a broker before starting
+  const isLoggedIn = state.app_state.is_logged_in ||
+    state.app_state.angel_logged_in ||
+    state.app_state.kotak_logged_in ||
+    state.app_state.dhan_logged_in;
+  if (!isLoggedIn) {
+    log('❌ Login to Broker before starting Bot');
+    setStatus('❌ Login to Broker before starting Bot');
+    return;
+  }
+
+  // Collect relative-level checkboxes (logical +1/-1/+2/-2/+3/-3 notation)
+  const directional_vars = {};
+  for (const lv of RELATIVE_LEVELS) {
+    directional_vars[lv] = {
+      CE: document.getElementById(`rel-${lv}-CE`)?.checked || false,
+      PE: document.getElementById(`rel-${lv}-PE`)?.checked || false,
+    };
+  }
+  // Collect legacy-level checkboxes
+  const legacy_gap_vars = {};
+  for (const lv of LEGACY_LEVELS) {
+    legacy_gap_vars[lv] = document.getElementById(`leg-${lv}`)?.checked || false;
+  }
+
+  const body = {
+    index:        document.getElementById('inp-index').value,
+    expiry:       document.getElementById('inp-expiry').value,
+    spot_time:    document.getElementById('inp-spot-time').value,
+    entry_price:  document.getElementById('inp-entry-price').value,
+    tolerance:    document.getElementById('inp-tolerance').value,
+    sl_points:    document.getElementById('inp-sl').value,
+    target_points: document.getElementById('inp-tgt').value,
+    lots:         parseInt(document.getElementById('inp-lots').value)||1,
+    trade_mode:   document.querySelector('input[name="trade-mode"]:checked').value,
+    entry_mode:   document.getElementById('inp-entry-mode').value,
+    trade_exec_mode: document.querySelector('input[name="exec-mode"]:checked').value,
+    live_interval: document.getElementById('inp-interval').value,
+    spot_detect_mode: document.querySelector('input[name="spot-mode"]:checked').value,
+    ema_fast:     parseInt(document.getElementById('inp-ema-fast').value)||20,
+    ema_slow:     parseInt(document.getElementById('inp-ema-slow').value)||50,
+    spot_candle_tf: document.getElementById('inp-spot-tf').value,
+    pdh_pdl_target: document.getElementById('inp-pdh-target').value,
+    pdh_value:    parseFloat(document.getElementById('inp-pdh-val').value)||0,
+    pdl_value:    parseFloat(document.getElementById('inp-pdl-val').value)||0,
+    enable_tsl:   document.getElementById('chk-tsl').checked,
+    tsl_step:     parseFloat(document.getElementById('inp-tsl-step').value)||10,
+    gexp_override: document.getElementById('chk-gexp').checked,
+    gexp_method:  document.getElementById('inp-gexp-method').value,
+    gexp_sl_pct:  parseFloat(document.getElementById('inp-gexp-sl').value)||30,
+    gexp_rr:      parseFloat(document.getElementById('inp-gexp-rr').value)||3,
+    strike_mode:  document.querySelector('input[name="strike-mode"]:checked').value,
+    custom_range_from: parseInt(document.getElementById('inp-cr-from').value)||0,
+    custom_range_to:   parseInt(document.getElementById('inp-cr-to').value)||0,
+    custom_range_ce: document.getElementById('chk-cr-ce').checked,
+    custom_range_pe: document.getElementById('chk-cr-pe').checked,
+    data_feed_broker: document.getElementById('sel-feed').value,
+    angel_enabled: document.getElementById('chk-angel-en').checked,
+    kotak_enabled: document.getElementById('chk-kotak-en').checked,
+    dhan_enabled:  document.getElementById('chk-dhan-en').checked,
+    directional_vars,
+    legacy_gap_vars,
+  };
+  apiFetch('/api/bot/start', 'POST', body)
+    .then(r => { log(`▶ Bot starting: ${r.message||''}`); setBotStatus(true); })
+    .catch(e => log(`❌ Start error: ${e.message}`));
+}
+
+function stopBot() {
+  apiFetch('/api/bot/stop', 'POST')
+    .then(() => { log('■ Bot stopping…'); setBotStatus(false); })
+    .catch(e => log(`❌ Stop error: ${e.message}`));
+}
+
+function setOutputFolder() {
+  const folder = document.getElementById('inp-output-folder').value.trim();
+  if (!folder) return;
+  apiFetch('/api/config/output_folder', 'POST', {folder}).then(() => {
+    document.getElementById('lbl-output-folder').textContent = folder;
+    log(`Output folder set: ${folder}`);
+  });
+}
+
+// ── Init ──────────────────────────────────────────────────────
+connectWS();
+</script>
+</body>
+</html>

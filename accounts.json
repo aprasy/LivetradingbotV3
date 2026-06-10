@@ -1,0 +1,36 @@
+{
+  "_readme": "First entry of each broker = primary account (must match config.py). Add more entries for sub-accounts. Remove a broker key entirely if you have no sub-accounts for it.",
+  "angel": [
+    {
+      "label": "My Angel",
+      "api_key": "YOUR_API_KEY",
+      "client_id": "YOUR_CLIENT_ID",
+      "pin": "YOUR_PIN",
+      "totp_secret": "YOUR_TOTP_SECRET"
+    },
+    {
+      "label": "Friend Angel",
+      "api_key": "YOUR_API_KEY",
+      "client_id": "YOUR_CLIENT_ID",
+      "pin": "YOUR_PIN",
+      "totp_secret": "YOUR_TOTP_SECRET"
+    }
+  ],
+  "kotak": [
+    {
+      "label": "My Kotak",
+      "consumer_key": "YOUR_CONSUMER_KEY",
+      "mobile_no": "+91XXXXXXXXXX",
+      "ucc": "YOUR_UCC",
+      "mpin": "YOUR_MPIN",
+      "totp_secret": "YOUR_TOTP_SECRET"
+    }
+  ],
+  "dhan": [
+    {
+      "label": "My Dhan",
+      "client_id": "YOUR_CLIENT_ID",
+      "access_token": "YOUR_ACCESS_TOKEN"
+    }
+  ]
+}
