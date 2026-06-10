@@ -535,11 +535,6 @@ class WebBotApp(
     def strategies(self, v): self.state.strategies = v
 
     @property
-    def bt_results(self): return self.state.bt_results
-    @bt_results.setter
-    def bt_results(self, v): self.state.bt_results = v
-
-    @property
     def sws_market(self): return self.state.sws_market
     @sws_market.setter
     def sws_market(self, v): self.state.sws_market = v
@@ -681,10 +676,6 @@ class WebBotApp(
             "running_positions":  {t: _safe_pos(p) for t, p in s.running_positions.items()},
             "cumulative_pnl":     s.cumulative_pnl,
             "completed_trades":   s.completed_trades[-50:],
-            "bt_from_date":       s.bt_from_date,
-            "bt_to_date":         s.bt_to_date,
-            "bt_interval":        s.bt_interval,
-            "bt_progress":        s.bt_progress,
             "strategies":         s.strategies,
             "data_feed_broker":   s.data_feed_broker,
             "selected_feed":      s.selected_feed,

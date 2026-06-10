@@ -1125,10 +1125,6 @@ function updateState(s) {
   setInputVal('inp-tgt', s.target_points);
   setInputVal('inp-lots', s.lots);
   setSelectVal('inp-entry-mode', s.entry_mode);
-  setSelectVal('inp-bt-from', s.bt_from_date);
-  setSelectVal('inp-bt-to', s.bt_to_date);
-  setSelectVal('inp-bt-interval', s.bt_interval);
-
   if (s.output_folder) {
     document.getElementById('lbl-output-folder').textContent = s.output_folder;
     document.getElementById('inp-output-folder').value = s.output_folder;

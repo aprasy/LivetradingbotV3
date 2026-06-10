@@ -113,12 +113,13 @@ class SignalFilterMixin:
         manual_pdl = self.pdl_value_var.get()
         if manual_pdh > 0 or manual_pdl > 0:
             return (manual_pdh or None, manual_pdl or None)
-        if self.bt_index_df is None:
+        bt_index_df = getattr(self, 'bt_index_df', None)
+        if bt_index_df is None:
             return None, None
         try:
             if date is None:
                 date = dt.datetime.now().date()
-            prev_data = self.bt_index_df[self.bt_index_df["date"] < date]
+            prev_data = bt_index_df[bt_index_df["date"] < date]
             if prev_data.empty:
                 return None, None
             prev_date = prev_data["date"].max()
