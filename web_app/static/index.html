@@ -180,6 +180,8 @@ label { color: #aaa; }
 #oc-table tr:hover td { cursor: pointer; filter: brightness(1.3); }
 .ce-ltp { color: #00e676; font-weight: 600; }
 .pe-ltp { color: #ff5252; font-weight: 600; }
+@keyframes ltp-flash { 0%,100%{opacity:1} 30%{opacity:.4} }
+.ltp-changed { animation: ltp-flash 0.35s ease; }
 
 /* Inline B/S buttons in OC rows */
 .b-btn {
@@ -603,6 +605,16 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
       </div>
     </div>
 
+    <!-- Start / Stop -->
+    <div class="panel">
+      <div class="panel-title">Bot Control</div>
+      <div class="row">
+        <button id="btn-bot-toggle" class="green" onclick="toggleBot()" style="flex-shrink:0">▶ Start</button>
+        <span class="dot off" id="ind-running" style="font-size:18px">●</span>
+      </div>
+      <div id="status-bar" style="color:#ffd740;font-size:10px;margin-top:4px">Idle</div>
+    </div>
+
     <!-- Trade Setup -->
     <div class="panel">
       <div class="panel-title">Trade Setup <span id="clock-small" style="font-size:10px"></span></div>
@@ -764,15 +776,21 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
       </div>
     </div>
 
-    <!-- Strategy Builder -->
+    <!-- STRATEGY -->
     <div class="panel">
-      <div class="panel-title">Strategy Builder</div>
+      <div class="panel-title">STRATEGY</div>
       <div class="row">
-        <input type="text" id="inp-strat-label" placeholder="label" style="width:80px">
-        <button class="green" onclick="saveStrategy()">Save Strategy</button>
-        <button class="red" onclick="clearStrategies()">Clear All</button>
+        <label>Strategy</label>
+        <select id="inp-strategy-name" style="width:110px">
+          <option value="">-- Select --</option>
+          <option value="iron_fly">Iron Fly</option>
+        </select>
       </div>
-      <div id="strategy-list" style="margin-top:4px;max-height:80px;overflow-y:auto"></div>
+      <div class="row" style="margin-top:4px">
+        <label>Lots</label>
+        <input type="number" id="inp-strategy-lots" value="1" min="1" style="width:55px">
+        <button class="green" onclick="runStrategy()" style="flex-shrink:0;font-weight:700">▶ Run</button>
+      </div>
     </div>
 
     <!-- Trade Mode -->
@@ -805,17 +823,6 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
         <input type="text" id="inp-output-folder" placeholder="/tmp/live_trade_result" style="width:180px">
         <button onclick="setOutputFolder()">Set</button>
       </div>
-    </div>
-
-    <!-- Start / Stop -->
-    <div class="panel">
-      <div class="panel-title">Bot Control</div>
-      <div class="row">
-        <button class="green" onclick="startBot()" style="flex:1;padding:6px">▶ Start Bot</button>
-        <span class="dot off" id="ind-running" style="font-size:18px">●</span>
-        <button class="red" onclick="stopBot()" style="flex:1;padding:6px">■ Stop Bot</button>
-      </div>
-      <div id="status-bar" style="color:#ffd740;font-size:10px;margin-top:4px">Idle</div>
     </div>
 
     <!-- Log box -->
@@ -1222,6 +1229,15 @@ function setDot(id, on) {
 }
 function setBotStatus(running) {
   setDot('ind-running', running);
+  const btn = document.getElementById('btn-bot-toggle');
+  if (btn) {
+    btn.textContent = running ? '■ Stop' : '▶ Start';
+    btn.className   = running ? 'red'    : 'green';
+  }
+}
+function toggleBot() {
+  const running = document.getElementById('ind-running')?.classList.contains('on');
+  if (running) stopBot(); else startBot();
 }
 function updateBrokerDot(broker, ok) {
   setDot('dot-' + broker, ok);
@@ -1302,9 +1318,18 @@ function renderOC(data, atm) {
 }
 
 function updateOcLtp(token, ltp) {
+  const prev = state.oc_ltps[token];
   state.oc_ltps[token] = ltp;
   const el = document.getElementById(`ocltp-${token}`);
-  if (el) el.textContent = parseFloat(ltp).toFixed(2);
+  if (el) {
+    const formatted = parseFloat(ltp).toFixed(2);
+    if (el.textContent !== formatted) {
+      el.textContent = formatted;
+      el.classList.remove('ltp-changed');
+      void el.offsetWidth;
+      el.classList.add('ltp-changed');
+    }
+  }
 }
 
 let _ocSelected = {};
@@ -1732,6 +1757,27 @@ function toggleTheme() {
   const saved = localStorage.getItem('theme') || 'dark';
   _applyTheme(saved);
 })();
+
+// ── Strategy panel ────────────────────────────────────────────
+function runStrategy() {
+  const name = document.getElementById('inp-strategy-name').value;
+  if (!name) { log('❌ Select a strategy first'); return; }
+  const isManual = document.querySelector('input[name="exec-mode"]:checked')?.value === 'Manual';
+  if (!isManual) { log('❌ Switch to Manual mode to run a strategy'); return; }
+  const lots   = parseInt(document.getElementById('inp-strategy-lots').value)   || 1;
+  const slPts  = parseFloat(document.getElementById('slp-sl').value)  || 50;
+  const tgtPts = parseFloat(document.getElementById('slp-tgt').value) || 100;
+  apiFetch('/api/strategy/run', 'POST', {strategy: name, lots, sl_pts: slPts, tgt_pts: tgtPts})
+    .then(() => {
+      log(`✅ ${name.replace('_',' ')} strategy initiated — ${lots} lot(s)`);
+      document.getElementById('inp-strategy-name').value = '';
+      setTimeout(() => {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN)
+          state.ws.send(JSON.stringify({cmd: 'get_state'}));
+      }, 800);
+    })
+    .catch(e => log(`❌ ${e.message}`));
+}
 
 // ── Strategies ────────────────────────────────────────────────
 function renderStrategies(list) {

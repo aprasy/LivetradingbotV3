@@ -409,6 +409,7 @@ class OptionChainMixin:
                         self.log(f"⚠️  OC supplemental subscription error: {e}")
 
         if self.is_logged_in and not self.is_running:
+            self._ensure_prerun_oc_engine()
             threading.Thread(target=self.fetch_oc_ltps_rest,
                              daemon=True, name="oc-ltp-init").start()
 
@@ -655,6 +656,11 @@ class OptionChainMixin:
             last_tick = getattr(oc_eng, "last_tick_time", None)
             if last_tick is None or (time.time() - last_tick) < 30:
                 return
+        else:
+            prerun = getattr(self, '_prerun_oc_engine', None)
+            if prerun and hasattr(prerun, 'last_tick_time'):
+                if (time.time() - prerun.last_tick_time) < 30:
+                    return
 
         index    = self.index_var.get().upper()
         exch_map = {"NIFTY": "NFO", "BANKNIFTY": "NFO",
@@ -676,10 +682,15 @@ class OptionChainMixin:
 
         ltp_map = {}
 
-        # Step 0: Check tick_store
-        if self.oce:
+        # Step 0: Check tick_store from any available engine
+        for _eng_attr in ('oce', '_oc_engine', '_prerun_oc_engine'):
+            _eng = getattr(self, _eng_attr, None)
+            if not _eng or not hasattr(_eng, 'tick_store'):
+                continue
             for token in all_tokens:
-                cached = self.oce.tick_store.get(token)
+                if token in ltp_map:
+                    continue
+                cached = _eng.tick_store.get(token)
                 if cached and cached.get("ltp", 0) > 0:
                     ltp_map[token] = cached["ltp"]
                     self.update_oc_ltp(token, cached["ltp"])
@@ -770,6 +781,64 @@ class OptionChainMixin:
         except Exception:
             pass
         return None
+
+    def _ensure_prerun_oc_engine(self):
+        """Start an Angel OC WebSocket for per-tick LTP display when bot is not running."""
+        if not getattr(self, 'angel_logged_in', False):
+            return
+        if not self.oc_data:
+            return
+        jwt  = getattr(self, 'jwt_token',   None)
+        cc   = getattr(self, 'client_code', None)
+        ft   = getattr(self, 'feed_token',  None)
+        if not (jwt and cc and ft):
+            return
+        try:
+            from engines.option_chain_engine import OptionChainEngine
+            exch_map     = {"NIFTY": "NFO", "BANKNIFTY": "NFO",
+                            "SENSEX": "BFO", "CRUDEOIL": "MCX"}
+            oce_type_map = {"NFO": 2, "BFO": 4, "MCX": 5}
+            index     = self.index_var.get().upper()
+            exch_type = oce_type_map.get(exch_map.get(index, "NFO"), 2)
+            oc_tokens = [row[k] for row in self.oc_data
+                         for k in ("ce_token", "pe_token") if row.get(k)]
+            if not oc_tokens:
+                return
+            token_list = [{"exchangeType": exch_type, "tokens": oc_tokens}]
+
+            prev = getattr(self, '_prerun_oc_engine', None)
+            if prev is not None and getattr(prev, 'connected', False):
+                try:
+                    prev.sws.subscribe("oc_prerun", 3, token_list)
+                    prev._token_list = token_list
+                    return
+                except Exception:
+                    pass
+
+            if prev is not None:
+                try:
+                    prev.stop()
+                except Exception:
+                    pass
+
+            eng = OptionChainEngine(jwt, config.API_KEY, cc, ft)
+
+            def _on_tick(token, ltp, cum_vol, now):
+                if not self.is_running:
+                    self.update_oc_ltp(token, ltp)
+                    if token in self.state.strike_rows:
+                        self.ws.broadcast_sync({
+                            "type": "strike_ltp_update",
+                            "token": token,
+                            "ltp":   round(ltp, 2),
+                        })
+
+            eng.on_tick_cb = _on_tick
+            eng.subscribe(token_list)
+            self._prerun_oc_engine = eng
+            self.log("📡 Live OC feed active (per-tick display)")
+        except Exception as e:
+            self.log(f"⚠️ Could not start live OC feed: {e}")
 
     def start_oc_ltp_poll(self):
         """
@@ -956,3 +1025,101 @@ class OptionChainMixin:
             ),
             daemon=True, name="manual-oc-trade"
         ).start()
+
+    # ==========================================================
+    # STRATEGY EXECUTION
+    # ==========================================================
+
+    def run_iron_fly(self, lots: int, sl_pts: float, tgt_pts: float):
+        """
+        Execute Iron Fly: sell ATM±200 CE/PE, buy ATM±500 CE/PE hedge.
+        Each leg placed as a separate manual trade with the given lots.
+        """
+        atm = getattr(self, '_oc_atm_strike', None)
+        if not atm:
+            self.log("❌ Iron Fly: ATM strike unknown — refresh OC first")
+            return
+        if not self.instrument_master:
+            self.log("❌ Iron Fly: Instrument master not loaded")
+            return
+
+        index    = self.index_var.get().upper()
+        exch_map = {"NIFTY": "NFO", "BANKNIFTY": "NFO",
+                    "SENSEX": "BFO", "CRUDEOIL": "MCX"}
+        exchange = exch_map.get(index, "NFO")
+        unit     = self.get_lot_size()
+        lot_size = unit * lots
+
+        # (strike_offset, opt_type, side)
+        legs = [
+            (atm + 200, "CE", "SELL"),
+            (atm - 200, "PE", "SELL"),
+            (atm + 500, "CE", "BUY"),
+            (atm - 500, "PE", "BUY"),
+        ]
+
+        placed = 0
+        for strike, opt_type, side in legs:
+            matches = self.map_strikes_to_tokens([(strike, opt_type)])
+            if not matches:
+                self.log(f"⚠️ Iron Fly: no token for {strike} {opt_type} — skipped")
+                continue
+            _, _, token, sym = matches[0]
+
+            # Resolve best available LTP
+            ltp = self.oc_ltps.get(token, 0)
+            if not ltp:
+                for _attr in ('oce', '_oc_engine', '_prerun_oc_engine'):
+                    _eng = getattr(self, _attr, None)
+                    if _eng and hasattr(_eng, 'tick_store'):
+                        _c = _eng.tick_store.get(token)
+                        if _c and _c.get('ltp'):
+                            ltp = _c['ltp']
+                            break
+
+            # Pre-create strike_state so place_manual_trade bypasses the
+            # oc_data symbol lookup (needed for out-of-window strikes like ATM+500)
+            if token not in self.strike_state:
+                with self.lock:
+                    self.strike_state[token] = {
+                        "exchange"            : exchange,
+                        "tradingsymbol"       : sym,
+                        "lot_size"            : lot_size,
+                        "strike"              : strike,
+                        "type"                : opt_type,
+                        "trade_open"          : False,
+                        "entry_taken_today"   : False,
+                        "order_in_progress"   : False,
+                        "entry_price"         : None,
+                        "highest_price"       : 0,
+                        "sl"                  : None,
+                        "targets"             : [],
+                        "targets_hit"         : [],
+                        "entry_band_triggered": False,
+                        "gexp_override"       : False,
+                        "gexp_method"         : "none",
+                        "gexp_tsl_step"       : 0,
+                        "ltp"                 : ltp or None,
+                        "oc_action"           : side,
+                    }
+                self._add_strike_ltp_row(token, strike, opt_type, lot_size)
+
+            # Set state fields read by place_manual_trade
+            self.state.oc_selected_token  = token
+            self.state.oc_selected_type   = opt_type
+            self.state.oc_selected_strike = strike
+            self.state.oc_action          = side
+            self.state.oc_lots            = lots
+            self.state.manual_order_type  = "MARKET"
+            self.state.manual_limit_price = 0
+            self.state.manual_sl_pts      = sl_pts
+            self.state.manual_tgt_pts     = tgt_pts
+            self.state.manual_current_ltp = ltp
+
+            self.place_manual_trade()
+            placed += 1
+
+        if placed:
+            self.log(f"✅ Iron Fly initiated — ATM {atm}, {placed} legs, {lots} lot(s)")
+        else:
+            self.log("❌ Iron Fly: no legs could be resolved — check index/expiry/master")

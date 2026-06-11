@@ -249,6 +249,12 @@ class StrategyRequest(BaseModel):
     gexp_rr: Optional[float]      = 3.0
     gexp_tsl_step: Optional[float]= 20.0
 
+class RunStrategyRequest(BaseModel):
+    strategy: str
+    lots: int           = 1
+    sl_pts: float       = 50.0
+    tgt_pts: float      = 100.0
+
 class AddAccountRequest(BaseModel):
     broker: str
     label: str
@@ -457,6 +463,13 @@ async def api_delete_strategy(idx: int, request: Request):
     bot = _get_session_bot(request)
     if not bot.do_delete_strategy(idx):
         raise HTTPException(status_code=404, detail="Strategy index out of range")
+    return {"ok": True}
+
+
+@app.post("/api/strategy/run")
+async def api_run_strategy(req: RunStrategyRequest, request: Request):
+    bot = _get_session_bot(request)
+    bot.do_run_strategy(req.strategy, req.lots, req.sl_pts, req.tgt_pts)
     return {"ok": True}
 
 

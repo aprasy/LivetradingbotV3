@@ -953,6 +953,17 @@ class WebBotApp(
         self.ws.broadcast_sync({"type": "loading", "value": True})
         threading.Thread(target=self.start_bot, daemon=True).start()
 
+    def do_run_strategy(self, strategy: str, lots: int, sl_pts: float, tgt_pts: float):
+        """Run a pre-defined strategy (e.g. Iron Fly) in a background thread."""
+        if strategy == "iron_fly":
+            threading.Thread(
+                target=self.run_iron_fly,
+                args=(lots, sl_pts, tgt_pts),
+                daemon=True, name="iron-fly"
+            ).start()
+        else:
+            self.ws.broadcast_sync({"type": "log", "message": f"❌ Unknown strategy: {strategy}"})
+
     def do_stop_bot(self):
         """Stop the bot in background and immediately broadcast stopped status."""
         threading.Thread(target=self.stop_bot, daemon=True).start()
