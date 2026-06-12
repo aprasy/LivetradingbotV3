@@ -31,56 +31,93 @@ class TradeExecutionEngine:
             if not st or not st["trade_open"]:
                 return
 
-            # ── UI update (FIX 3: all widget updates via root.after — thread safe) ──
+            # Determine trade direction (BUY = long, SELL = short)
+            pos_info   = app.running_positions.get(token, {})
+            trade_side = pos_info.get("side", "BUY").upper()
+
+            # ── UI update (web mode: broadcast pnl_update; tkinter: buffer labels) ──
             if token in app.trade_rows:
                 row = app.trade_rows[token]
                 if row["status"] == "CLOSED":
                     return
                 if row["status"] == "RUNNING":
-                    labels = row["labels"]
+                    labels = row.get("labels")  # None in web mode
                     entry  = row["entry_price"]
-                    pnl    = round((ltp - entry) * st["lot_size"], 2)
+                    pnl    = (round((entry - ltp) * st["lot_size"], 2)
+                              if trade_side == "SELL"
+                              else round((ltp - entry) * st["lot_size"], 2))
                     fg_pnl = "#00e676" if pnl >= 0 else "#ff5252"
-                    # Buffer into _pnl_pending — flushed every 150 ms by
-                    # _ui_flush to avoid flooding the Tkinter message queue.
-                    _pbuf = getattr(app, "_pnl_pending", None)
-                    if _pbuf is not None:
-                        _pbuf[token] = (labels, ltp, pnl, fg_pnl)
+                    if labels is not None:
+                        # Tkinter mode: buffer into _pnl_pending, flushed every 150 ms
+                        _pbuf = getattr(app, "_pnl_pending", None)
+                        if _pbuf is not None:
+                            _pbuf[token] = (labels, ltp, pnl, fg_pnl)
+                        else:
+                            app.root.after(0, lambda ls=labels, v=ltp, p=pnl, fg=fg_pnl: (
+                                ls[5].config(text=str(v)),
+                                ls[8].config(text=f"{p:.2f}", fg=fg),
+                            ))
                     else:
-                        app.root.after(0, lambda ls=labels, v=ltp, p=pnl, fg=fg_pnl: (
-                            ls[5].config(text=str(v)),
-                            ls[8].config(text=f"{p:.2f}", fg=fg),
-                        ))
+                        # Web mode: broadcast live P&L to frontend
+                        if hasattr(app, "ws"):
+                            app.ws.broadcast_sync({
+                                "type": "pnl_update",
+                                "token": token,
+                                "ltp":  ltp,
+                                "pnl":  pnl,
+                            })
 
             # ── GExp Approach 2 TSL ──────────────────────────────
             if (st.get("gexp_override")
                     and st.get("gexp_method") == "approach2"):
                 gexp_step = st.get("gexp_tsl_step",
                                    app.gexp_tsl_step_var.get())
-                if ltp > st["highest_price"]:
-                    st["highest_price"] = ltp
-                    new_sl = round(ltp - gexp_step, 2)
-                    if new_sl > st["sl"]:
-                        st["sl"] = new_sl
-                        self._update_sl_label(token, st["sl"])
+                if trade_side == "SELL":
+                    if ltp < st.get("lowest_price", ltp):
+                        st["lowest_price"] = ltp
+                        new_sl = round(ltp + gexp_step, 2)
+                        if new_sl < st["sl"]:
+                            st["sl"] = new_sl
+                            self._update_sl_label(token, st["sl"])
+                else:
+                    if ltp > st["highest_price"]:
+                        st["highest_price"] = ltp
+                        new_sl = round(ltp - gexp_step, 2)
+                        if new_sl > st["sl"]:
+                            st["sl"] = new_sl
+                            self._update_sl_label(token, st["sl"])
 
             # ── Normal TSL ───────────────────────────────────────
             elif app.enable_tsl_var.get():
-                if ltp > st["highest_price"]:
-                    st["highest_price"] = ltp
-                    new_sl = st["highest_price"] - app.tsl_step_var.get()
-                    if new_sl > st["sl"]:
-                        st["sl"] = new_sl
-                        self._update_sl_label(token, st["sl"])
+                if trade_side == "SELL":
+                    if ltp < st.get("lowest_price", ltp):
+                        st["lowest_price"] = ltp
+                        new_sl = st["lowest_price"] + app.tsl_step_var.get()
+                        if new_sl < st["sl"]:
+                            st["sl"] = new_sl
+                            self._update_sl_label(token, st["sl"])
+                else:
+                    if ltp > st["highest_price"]:
+                        st["highest_price"] = ltp
+                        new_sl = st["highest_price"] - app.tsl_step_var.get()
+                        if new_sl > st["sl"]:
+                            st["sl"] = new_sl
+                            self._update_sl_label(token, st["sl"])
 
             # ── SL Hit ───────────────────────────────────────────
-            if ltp <= st["sl"]:
+            # SELL position: SL is above entry — hit when price rises
+            # BUY  position: SL is below entry — hit when price falls
+            sl_hit = (ltp >= st["sl"]) if trade_side == "SELL" else (ltp <= st["sl"])
+            if sl_hit:
                 self._exit_trade(token, ltp, "SL_HIT")
                 return
 
             # ── Target Hit ───────────────────────────────────────
+            # SELL position: target is below entry — hit when price drops
+            # BUY  position: target is above entry — hit when price rises
             for tgt in st["targets"]:
-                if ltp >= tgt and tgt not in st["targets_hit"]:
+                tgt_hit = (ltp <= tgt) if trade_side == "SELL" else (ltp >= tgt)
+                if tgt_hit and tgt not in st["targets_hit"]:
                     st["targets_hit"].append(tgt)
                     self._exit_trade(token, ltp, "TARGET_HIT")
                     return
@@ -104,7 +141,13 @@ class TradeExecutionEngine:
     # ----------------------------------------------------------
     def _exit_trade(self, token, ltp, reason):
         app = self.app
-        app.place_order(token, "SELL")
+
+        # Determine the closing transaction based on the opening side:
+        # BUY position closes with SELL; SELL position closes with BUY.
+        pos_for_side = app.running_positions.get(token, {})
+        open_side    = pos_for_side.get("side", "BUY").upper()
+        exit_tx      = "BUY" if open_side == "SELL" else "SELL"
+        app.place_order(token, exit_tx)
 
         with self.lock:
             st = app.strike_state.get(token)
@@ -115,10 +158,14 @@ class TradeExecutionEngine:
 
         if token in app.running_positions:
             pos = app.running_positions[token]
-            pnl = round((ltp - pos["EntryPrice"]) * pos["Qty"], 2)
+            # P&L direction depends on trade side
+            if open_side == "SELL":
+                pnl = round((pos["EntryPrice"] - ltp) * pos["Qty"], 2)
+            else:
+                pnl = round((ltp - pos["EntryPrice"]) * pos["Qty"], 2)
             app.cumulative_pnl += pnl
 
-            if reason == "SL_HIT" and ltp > pos["EntryPrice"]:
+            if reason == "SL_HIT" and open_side == "BUY" and ltp > pos["EntryPrice"]:
                 reason = "TSL_EXIT"
 
             # Slippage: difference between intended signal price and actual fill
@@ -155,46 +202,51 @@ class TradeExecutionEngine:
         # Update GUI row
         if token in app.trade_rows:
             row_data = app.trade_rows[token]
-            labels   = row_data["labels"]
+            labels   = row_data.get("labels")   # None in web mode (no tkinter widgets)
             entry    = row_data["entry_price"]
             st       = app.strike_state.get(token)
             lot_size = st["lot_size"] if st else 1
-            safe_pnl = round((ltp - entry) * lot_size, 2)
+            safe_pnl = (round((entry - ltp) * lot_size, 2)
+                        if open_side == "SELL"
+                        else round((ltp - entry) * lot_size, 2))
 
             fg   = "#00e676" if reason == "TARGET_HIT" else "#ff5252"
             bg   = "#1f3a1f" if reason == "TARGET_HIT" else "#3a1f1f"
             text = "TARGET"  if reason == "TARGET_HIT" else reason
 
-            apply_btn = row_data.get("apply_btn")
+            if labels is not None:
+                # Tkinter mode only
+                apply_btn = row_data.get("apply_btn")
 
-            def _upd(ls=labels, p=safe_pnl, f=fg, b=bg, t=text,
-                     ab=apply_btn):
-                ls[5].config(text=str(ltp))
-                ls[8].config(text=str(p), fg=f)
-                ls[9].config(text=t)
-                # Apply bg to all widgets (Label and Entry both support bg)
-                for l in ls:
-                    try:
-                        l.config(bg=b)
-                    except Exception:
-                        pass
-                # Freeze editable Qty/SL/Target entries on close
-                for idx in (3, 6, 7):
-                    if len(ls) > idx:
+                def _upd(ls=labels, p=safe_pnl, f=fg, b=bg, t=text,
+                         ab=apply_btn):
+                    ls[5].config(text=str(ltp))
+                    ls[8].config(text=str(p), fg=f)
+                    ls[9].config(text=t)
+                    # Apply bg to all widgets (Label and Entry both support bg)
+                    for l in ls:
                         try:
-                            ls[idx].config(state="disabled",
-                                           disabledbackground=b,
-                                           disabledforeground="#888888")
+                            l.config(bg=b)
                         except Exception:
                             pass
-                # Disable Apply button on close
-                if ab:
-                    try:
-                        ab.config(state="disabled")
-                    except Exception:
-                        pass
+                    # Freeze editable Qty/SL/Target entries on close
+                    for idx in (3, 6, 7):
+                        if len(ls) > idx:
+                            try:
+                                ls[idx].config(state="disabled",
+                                               disabledbackground=b,
+                                               disabledforeground="#888888")
+                            except Exception:
+                                pass
+                    # Disable Apply button on close
+                    if ab:
+                        try:
+                            ab.config(state="disabled")
+                        except Exception:
+                            pass
 
-            app.root.after(0, _upd)
+                app.root.after(0, _upd)
+
             row_data["status"] = "CLOSED"
             # Broadcast to web clients
             if hasattr(app, 'ws'):
@@ -205,7 +257,6 @@ class TradeExecutionEngine:
                     "pnl":    round(safe_pnl, 2),
                 })
 
-        # FIX 3b: status_var.set also needs root.after when called from background thread
         app.root.after(0, lambda: app.status_var.set(f"{token} {reason} @ {ltp}"))
 
     # ----------------------------------------------------------

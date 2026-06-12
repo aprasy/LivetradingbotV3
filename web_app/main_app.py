@@ -141,8 +141,15 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         await websocket.send_json({"type": "full_state", "state": bot._state_snapshot()})
         while True:
-            data = await websocket.receive_json()
-            _handle_ws_command(data, bot)
+            try:
+                # 30 s idle timeout — server sends a ping to keep the connection
+                # alive through proxies and load-balancers that drop idle sockets.
+                data = await asyncio.wait_for(websocket.receive_json(), timeout=30.0)
+                _handle_ws_command(data, bot)
+            except asyncio.TimeoutError:
+                await websocket.send_json({"type": "ping"})
+            except (ValueError, KeyError):
+                pass  # ignore malformed / non-JSON messages
     except WebSocketDisconnect:
         manager.disconnect(websocket, sid)
     except Exception as e:

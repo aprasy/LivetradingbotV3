@@ -189,8 +189,11 @@ class OrderManagerMixin:
         if broker in (None, "dhan") and self.dhan_logged_in and not self.dhan_enabled.get():
             self.log("⏸ Dhan HQ disabled — skipping order")
 
-        angel_resp = None
-        kotak_resp = None
+        angel_resp      = None
+        kotak_resp      = None
+        angel_order_ok  = False
+        kotak_order_ok  = False
+        dhan_order_ok   = False
 
         # ── Angel One Order ──────────────────────────────────────
         if use_angel and self.angel_logged_in:
@@ -228,6 +231,7 @@ class OrderManagerMixin:
                             "status":   "PENDING",
                         }
                         self.poll_order_status(token, str(angel_order_id), "angel")
+                    angel_order_ok = True
                     last_err = None
                     break
                 except Exception as e:
@@ -396,6 +400,7 @@ class OrderManagerMixin:
                     if isinstance(dhan_resp, dict) and dhan_resp.get("status") == "failure":
                         self.log(f"❌ Dhan Order rejected: {dhan_resp}")
                     else:
+                        dhan_order_ok = True
                         self.log(f"✅ Dhan Order {transaction_type} → {state['tradingsymbol']}")
                         dhan_order_id = None
                         if isinstance(dhan_resp, dict):
@@ -446,6 +451,12 @@ class OrderManagerMixin:
                             self.log(f"❌ Dhan sub order error: {_e}")
                     threading.Thread(target=_dhan_sub, daemon=True).start()
 
+        # If at least one broker was targeted but none succeeded, return None so
+        # open_trade() knows the order was not placed and won't add a ghost trade row.
+        any_attempted = use_angel or use_kotak or use_dhan
+        any_succeeded = angel_order_ok or kotak_order_ok or dhan_order_ok
+        if any_attempted and not any_succeeded:
+            return None
         return (angel_resp if angel_resp
                 else kotak_resp if kotak_resp
                 else dhan_resp if dhan_resp
