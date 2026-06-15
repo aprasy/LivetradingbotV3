@@ -617,6 +617,27 @@ class WebBotApp(
     def _broadcast_ltp_update(self, token: str, ltp: float, source: str = ""):
         self.ws.broadcast_sync({"type": "oc_ltp", "token": token, "ltp": ltp})
 
+    def _strike_ltp_msg(self, token: str, ltp: float) -> dict:
+        """Build strike_ltp_update message, including live P&L when a trade is open."""
+        msg = {"type": "strike_ltp_update", "token": token, "ltp": round(ltp, 2)}
+        st = self.strike_state.get(token)
+        if st and st.get("trade_open"):
+            pos      = self.running_positions.get(token, {})
+            side     = pos.get("side", "BUY").upper()
+            entry    = pos.get("EntryPrice") or st.get("entry_price")
+            lot_size = st.get("lot_size", 1)
+            if entry:
+                pnl = (round((entry - ltp) * lot_size, 2)
+                       if side == "SELL"
+                       else round((ltp - entry) * lot_size, 2))
+                msg["pnl"] = pnl
+                # Persist into trade_rows so reconnecting clients see latest values
+                row = self.trade_rows.get(token)
+                if row:
+                    row["pnl"] = pnl
+                    row["ltp"] = ltp
+        return msg
+
     def _broadcast_trade_update(self):
         self.ws.broadcast_sync({
             "type": "trade_update",

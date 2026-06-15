@@ -957,29 +957,39 @@ class OrderManagerMixin:
         ltp = st.get("ltp") or st.get("entry_price", 0)
         self.log(f"🔴 Manual close requested — {st.get('tradingsymbol','')}")
         if self.tee:
+            # _exit_trade handles state cleanup, cumulative_pnl update, and trade_closed broadcast
             self.tee._exit_trade(token, ltp, "MANUAL")
         else:
             self.place_order(token, "SELL")
             with self.lock:
                 st["trade_open"] = False
-        # Update trade row status and remove from running positions
-        row_data = self.state.trade_rows.get(token)
-        if row_data:
-            row_data["status"] = "CLOSED"
-        self.running_positions.pop(token, None)
+            # Update trade row status and remove from running positions
+            row_data = self.state.trade_rows.get(token)
+            pos = self.running_positions.get(token, {})
+            if row_data:
+                row_data["status"] = "CLOSED"
+            self.running_positions.pop(token, None)
+            # Compute P&L from live LTP vs entry price
+            open_side  = pos.get("side", "BUY").upper()
+            entry      = pos.get("EntryPrice", row_data.get("entry_price", 0) if row_data else 0)
+            lot_size   = st.get("lot_size", 1)
+            pnl = (round((entry - ltp) * lot_size, 2)
+                   if open_side == "SELL"
+                   else round((ltp - entry) * lot_size, 2))
+            self.cumulative_pnl += pnl
+            self.ws.broadcast_sync({
+                "type":           "trade_closed",
+                "token":          token,
+                "reason":         "MANUAL",
+                "pnl":            round(pnl, 2),
+                "cumulative_pnl": self.cumulative_pnl,
+            })
         # Clear entry_taken_today so the user can re-enter the same strike without
         # hitting the "Entry already taken today" block in place_manual_trade.
         with self.lock:
             st_now = self.strike_state.get(token)
             if st_now:
                 st_now["entry_taken_today"] = False
-        pnl = (row_data.get("pnl", 0) if row_data else 0) or 0
-        self.ws.broadcast_sync({
-            "type":   "trade_closed",
-            "token":  token,
-            "reason": "MANUAL",
-            "pnl":    round(pnl, 2),
-        })
 
     # ==========================================================
     # MANAGE TRADE  (called from TradeExecutionEngine via on_tick)

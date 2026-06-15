@@ -573,11 +573,7 @@ class OptionChainMixin:
         if seed_ltp and seed_ltp > 0:
             with self.lock:
                 self.strike_state[token]["ltp"] = seed_ltp
-            self.ws.broadcast_sync({
-                "type":   "strike_ltp_update",
-                "token":  token,
-                "ltp":    round(seed_ltp, 2),
-            })
+            self.ws.broadcast_sync(self._strike_ltp_msg(token, seed_ltp))
 
         self.log(f"✅ Added from chain: {strike} {opt_type}  "
                  f"sym={sym}  lots={lots}  action={action}")
@@ -827,11 +823,7 @@ class OptionChainMixin:
                 if not self.is_running:
                     self.update_oc_ltp(token, ltp)
                     if token in self.state.strike_rows:
-                        self.ws.broadcast_sync({
-                            "type": "strike_ltp_update",
-                            "token": token,
-                            "ltp":   round(ltp, 2),
-                        })
+                        self.ws.broadcast_sync(self._strike_ltp_msg(token, ltp))
 
             eng.on_tick_cb = _on_tick
             eng.subscribe(token_list)

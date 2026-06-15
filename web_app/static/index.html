@@ -966,6 +966,7 @@ const state = {
   strike_rows: {},
   trade_rows: {},
   selected_feed: 'Angel',
+  closed_pnl: 0,
 };
 
 // Currently selected strike for the Strike LTP Panel trade form
@@ -1079,7 +1080,14 @@ function handleMsg(msg) {
   }
   if (t === 'trade_open') { addTradeRow(msg.token, msg.data || msg); return; }
   // Backend sends 'trade_closed'; keep 'trade_close' for backwards-compat
-  if (t === 'trade_close' || t === 'trade_closed') { closeTradeRow(msg.token, msg.pnl); return; }
+  if (t === 'trade_close' || t === 'trade_closed') {
+    closeTradeRow(msg.token, msg.pnl);
+    if (msg.cumulative_pnl != null) {
+      state.closed_pnl = parseFloat(msg.cumulative_pnl) || 0;
+    }
+    refreshCumulativePnl();
+    return;
+  }
   if (t === 'pnl_update') { updateTradePnl(msg.token, msg.ltp, msg.pnl); return; }
   if (t === 'lots_update') {
     const el = document.getElementById(`tlots-${msg.token}`);
@@ -1094,10 +1102,8 @@ function handleMsg(msg) {
       }
     }
     if (msg.pnl != null) {
-      const el = document.getElementById('pnl-total');
-      const v = parseFloat(msg.pnl) || 0;
-      el.textContent = `₹ ${v.toFixed(2)}`;
-      el.className = 'pnl-total ' + (v >= 0 ? 'up' : 'dn');
+      state.closed_pnl = parseFloat(msg.pnl) || 0;
+      refreshCumulativePnl();
     }
     return;
   }
@@ -1176,12 +1182,8 @@ function updateState(s) {
       if (!activeTokens.has(tok) && !document.getElementById(`trow-${tok}`)) addTradeRow(tok, pos);
     }
   }
-  if (s.cumulative_pnl !== undefined) {
-    const el = document.getElementById('pnl-total');
-    const v  = parseFloat(s.cumulative_pnl) || 0;
-    el.textContent = `₹ ${v.toFixed(2)}`;
-    el.className = 'pnl-total ' + (v >= 0 ? 'up' : 'dn');
-  }
+  state.closed_pnl = parseFloat(s.cumulative_pnl) || 0;
+  refreshCumulativePnl();
 
   if (s.strategies) renderStrategies(s.strategies);
 
@@ -1436,6 +1438,7 @@ function updateStrikeLtp(token, ltp, pnl, status) {
   if (pnl != null) {
     const pnlEl = document.getElementById(`tpnl-${token}`);
     if (pnlEl) { pnlEl.textContent = parseFloat(pnl).toFixed(2); pnlEl.className = 't-pnl ' + (pnl >= 0 ? 'pos' : 'neg'); }
+    refreshCumulativePnl();
   }
 }
 
@@ -1515,6 +1518,8 @@ function addTradeRow(token, data) {
   const rowStatus = data.status || 'RUNNING';
   const statColor = rowStatus === 'PENDING' ? '#ffb300' : '#aaa';
   const ltpDisplay = parseFloat(data.ltp || data.entry_price || data.EntryPrice || 0).toFixed(2);
+  const initialPnl = parseFloat(data.pnl || 0);
+  const initialPnlClass = 't-pnl ' + (initialPnl > 0 ? 'pos' : initialPnl < 0 ? 'neg' : 'neu');
   div.innerHTML = `
     <span title="${rawTime}">${dispTime}</span>
     <span style="color:${tradeSide === 'SELL' ? '#ff5252' : '#00e676'}">${tradeSide}</span>
@@ -1524,7 +1529,7 @@ function addTradeRow(token, data) {
     <span id="tltp-${token}" class="neu">${ltpDisplay}</span>
     <input type="number" id="tsl-${token}" value="${parseFloat(data.sl || 0).toFixed(2)}" style="width:100%">
     <input type="number" id="ttgt-${token}" value="${parseFloat(data.target || data.Target_Points || 0).toFixed(2)}" style="width:100%">
-    <span id="tpnl-${token}" class="t-pnl neu">0.00</span>
+    <span id="tpnl-${token}" class="${initialPnlClass}">${initialPnl.toFixed(2)}</span>
     <span id="tstat-${token}" style="color:${statColor}">${rowStatus}</span>
     <button class="red" style="padding:2px 4px;font-size:10px" onclick="closeTradeBtn('${token}')">✕</button>
     <button class="blue" style="padding:2px 4px;font-size:10px" onclick="applySlTgt('${token}')">✓</button>
@@ -1584,6 +1589,25 @@ function updateTradePnl(token, ltp, pnl) {
   if (statEl && statEl.textContent === 'PENDING') {
     statEl.textContent = 'RUNNING';
     statEl.style.color = '#aaa';
+  }
+  refreshCumulativePnl();
+}
+
+// Recompute pnl-total = closed-trade cumulative + sum of all open rows
+function refreshCumulativePnl() {
+  let openTotal = 0;
+  document.querySelectorAll('[id^="tstat-"]').forEach(statEl => {
+    const tok = statEl.id.replace('tstat-', '');
+    if (statEl.textContent === 'RUNNING' || statEl.textContent === 'PENDING') {
+      const pnlEl = document.getElementById(`tpnl-${tok}`);
+      if (pnlEl) openTotal += parseFloat(pnlEl.textContent) || 0;
+    }
+  });
+  const total = (state.closed_pnl || 0) + openTotal;
+  const el = document.getElementById('pnl-total');
+  if (el) {
+    el.textContent = `₹ ${total.toFixed(2)}`;
+    el.className = 'pnl-total ' + (total >= 0 ? 'up' : 'dn');
   }
 }
 

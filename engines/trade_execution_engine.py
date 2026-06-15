@@ -59,6 +59,9 @@ class TradeExecutionEngine:
                             ))
                     else:
                         # Web mode: broadcast live P&L to frontend
+                        # Also persist into trade_rows so reconnecting clients see latest values
+                        row["pnl"] = pnl
+                        row["ltp"] = ltp
                         if hasattr(app, "ws"):
                             app.ws.broadcast_sync({
                                 "type": "pnl_update",
@@ -251,17 +254,20 @@ class TradeExecutionEngine:
             # Broadcast to web clients
             if hasattr(app, 'ws'):
                 app.ws.broadcast_sync({
-                    "type":   "trade_closed",
-                    "token":  token,
-                    "reason": reason,
-                    "pnl":    round(safe_pnl, 2),
+                    "type":           "trade_closed",
+                    "token":          token,
+                    "reason":         reason,
+                    "pnl":            round(safe_pnl, 2),
+                    "cumulative_pnl": app.cumulative_pnl,
                 })
 
         app.root.after(0, lambda: app.status_var.set(f"{token} {reason} @ {ltp}"))
 
     # ----------------------------------------------------------
     def _update_running_pnl(self):
-        app   = self.app
+        app = self.app
+        if not hasattr(app, "pnl_summary_label"):
+            return  # Web mode — no tkinter P&L label to update
         total = 0
         for tkn, row in app.trade_rows.items():
             if row["status"] == "RUNNING":

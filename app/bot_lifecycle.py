@@ -867,15 +867,16 @@ class BotLifecycleMixin:
             def _on_tick(token, ltp, cum_vol, now):
                 self.update_oc_ltp(token, ltp)
                 if token in self.state.strike_rows:
-                    self.ws.broadcast_sync({
-                        "type":  "strike_ltp_update",
-                        "token": token,
-                        "ltp":   round(ltp, 2),
-                    })
+                    self.ws.broadcast_sync(
+                        self._strike_ltp_msg(token, ltp))
                 with self.lock:
                     st = self.strike_state.get(token)
                     if st:
                         st["ltp"] = ltp
+                # Drive SL/target and P&L for any open trade on this token
+                st_t = self.strike_state.get(token)
+                if st_t and st_t.get("trade_open") and self.tee:
+                    self.tee.on_tick(token, ltp)
 
             dde.on_tick_cb = _on_tick
             if dhan_map:
@@ -929,11 +930,8 @@ class BotLifecycleMixin:
                 ce._on_tick(token, ltp, cum_vol, now)
                 self.update_oc_ltp(token, ltp)
                 if token in self.state.strike_rows:
-                    self.ws.broadcast_sync({
-                        "type":  "strike_ltp_update",
-                        "token": token,
-                        "ltp":   round(ltp, 2),
-                    })
+                    self.ws.broadcast_sync(
+                        self._strike_ltp_msg(token, ltp))
                 with self.lock:
                     st = self.strike_state.get(token)
                     if st:
@@ -1113,11 +1111,8 @@ class BotLifecycleMixin:
             def _on_tick_oc(token, ltp, cum_vol, now):
                 self.update_oc_ltp(token, ltp)
                 if token in self.state.strike_rows:
-                    self.ws.broadcast_sync({
-                        "type":  "strike_ltp_update",
-                        "token": token,
-                        "ltp":   round(ltp, 2),
-                    })
+                    self.ws.broadcast_sync(
+                        self._strike_ltp_msg(token, ltp))
                 with self.lock:
                     st = self.strike_state.get(token)
                     if st:
@@ -1127,6 +1122,10 @@ class BotLifecycleMixin:
                         and getattr(self, 'oce', None) is not None
                         and self.oce.get_ltp(token) is None):
                     self.ce._on_tick(token, ltp, cum_vol, now)
+                # Drive SL/target checks and P&L for open trades on OC tokens
+                st_oc = self.strike_state.get(token)
+                if st_oc and st_oc.get("trade_open") and self.tee:
+                    self.tee.on_tick(token, ltp)
 
             oce_oc.on_tick_cb = _on_tick_oc
             self._oc_engine = oce_oc
@@ -1166,11 +1165,7 @@ class BotLifecycleMixin:
     def _update_ltp_ui(self, token, ltp):
         """Thread-safe update of Strike LTP and OC LTP."""
         if token in self.state.strike_rows:
-            self.ws.broadcast_sync({
-                "type":  "strike_ltp_update",
-                "token": token,
-                "ltp":   round(ltp, 2),
-            })
+            self.ws.broadcast_sync(self._strike_ltp_msg(token, ltp))
         self.update_oc_ltp(token, ltp)
 
     def _on_signal_broker(self, token, ltp, df, broker):
