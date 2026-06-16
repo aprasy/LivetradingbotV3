@@ -622,17 +622,19 @@ class WebBotApp(
         msg = {"type": "strike_ltp_update", "token": token, "ltp": round(ltp, 2)}
         st = self.strike_state.get(token)
         if st and st.get("trade_open"):
+            row      = self.trade_rows.get(token, {})
             pos      = self.running_positions.get(token, {})
-            side     = pos.get("side", "BUY").upper()
-            entry    = pos.get("EntryPrice") or st.get("entry_price")
-            lot_size = st.get("lot_size", 1)
+            # trade_rows always carries the correct side/qty for web-opened trades —
+            # running_positions is only populated for the legacy tkinter engine flow.
+            side     = (row.get("side") or pos.get("side") or "BUY").upper()
+            entry    = row.get("entry_price") or pos.get("EntryPrice") or st.get("entry_price")
+            lot_size = row.get("qty") or st.get("lot_size", 1)
             if entry:
                 pnl = (round((entry - ltp) * lot_size, 2)
                        if side == "SELL"
                        else round((ltp - entry) * lot_size, 2))
                 msg["pnl"] = pnl
                 # Persist into trade_rows so reconnecting clients see latest values
-                row = self.trade_rows.get(token)
                 if row:
                     row["pnl"] = pnl
                     row["ltp"] = ltp
@@ -810,6 +812,7 @@ class WebBotApp(
             "entry_time":  entry_time,
             "instrument":  instrument,
             "side":        side,
+            "opt_type":    data.get("type", ""),
             "entry_price": entry_price,
             "ltp":         market_ltp,
             "sl":          sl_disp,
@@ -829,14 +832,42 @@ class WebBotApp(
 
         def _do():
             try:
-                self.place_order(token, "BUY", qty_override=qty)
-                self._update_trade_row(token,
-                    lots=self.state.trade_rows.get(token, {}).get("lots", 0) + lots,
-                    qty=self.state.trade_rows.get(token, {}).get("qty", 0) + qty,
-                )
-                updated_lots = self.state.trade_rows.get(token, {}).get("lots", 0)
-                self.ws.broadcast_sync({"type": "lots_update", "token": token, "lots": updated_lots})
-                self.ws.broadcast_sync({"type": "log", "message": f"Added {lots} lot(s) to {token}"})
+                row  = self.state.trade_rows.get(token, {})
+                side = (row.get("side") or "BUY").upper()
+                # Adding lots increases the existing position — same direction as entry.
+                self.place_order(token, side, qty_override=qty)
+
+                # Read-modify-write must be atomic: concurrent/rapid '+' clicks each
+                # spawn their own thread, and without the lock a second thread can
+                # read stale old_qty/old_entry before the first thread's write lands,
+                # silently dropping that addition from the weighted average.
+                with self.lock:
+                    row       = self.state.trade_rows.get(token, {})
+                    st        = self.state.strike_state.get(token, {})
+                    fill_px   = st.get("ltp") or row.get("ltp") or row.get("entry_price", 0)
+                    old_qty   = row.get("qty", 0)
+                    old_entry = row.get("entry_price", 0)
+                    new_qty   = old_qty + qty
+                    # Average Price = Σ(Quantity × Price) / Σ Quantity
+                    avg_entry = (round((old_entry * old_qty + fill_px * qty) / new_qty, 2)
+                                 if new_qty else fill_px)
+                    new_lots  = row.get("lots", 0) + lots
+                    if token in self.state.trade_rows:
+                        self.state.trade_rows[token]["lots"]        = new_lots
+                        self.state.trade_rows[token]["qty"]         = new_qty
+                        self.state.trade_rows[token]["entry_price"] = avg_entry
+                    if token in self.state.strike_state:
+                        self.state.strike_state[token]["lot_size"] = new_qty
+                        self.state.strike_state[token]["entry_price"] = avg_entry
+
+                updated = self.state.trade_rows.get(token, {})
+                self.ws.broadcast_sync({
+                    "type": "lots_update", "token": token,
+                    "lots": updated.get("lots", 0),
+                    "entry_price": updated.get("entry_price", 0),
+                })
+                self.ws.broadcast_sync({"type": "log",
+                    "message": f"Added {lots} lot(s) to {token} @ {fill_px:.2f} — avg entry {avg_entry:.2f}"})
             except Exception as e:
                 self.ws.broadcast_sync({"type": "log", "message": f"add_lots error: {e}"})
 
@@ -844,20 +875,25 @@ class WebBotApp(
 
     def remove_lots_from_trade(self, token: str, lots: int):
         with self.lock:
-            current_lots = self.state.trade_rows.get(token, {}).get("lots", 0)
+            row           = self.state.trade_rows.get(token, {})
+            current_lots  = row.get("lots", 0)
+            side          = (row.get("side") or "BUY").upper()
         if lots > current_lots:
             raise ValueError("Current lot size is lesser, please change the right lot size")
         unit = self.get_lot_size()
         qty  = lots * unit
+        # Removing lots partially closes the position — opposite direction of entry.
+        exit_tx = "SELL" if side == "BUY" else "BUY"
 
         def _do():
             try:
-                self.place_order(token, "SELL", qty_override=qty)
+                self.place_order(token, exit_tx, qty_override=qty)
                 new_lots = max(0, current_lots - lots)
-                self._update_trade_row(token,
-                    lots=new_lots,
-                    qty=max(0, self.state.trade_rows.get(token, {}).get("qty", 0) - qty),
-                )
+                new_qty  = max(0, self.state.trade_rows.get(token, {}).get("qty", 0) - qty)
+                self._update_trade_row(token, lots=new_lots, qty=new_qty)
+                with self.lock:
+                    if token in self.state.strike_state:
+                        self.state.strike_state[token]["lot_size"] = new_qty
                 self.ws.broadcast_sync({"type": "lots_update", "token": token, "lots": new_lots})
                 self.ws.broadcast_sync({"type": "log", "message": f"Removed {lots} lot(s) from {token}"})
                 if new_lots == 0:
@@ -874,7 +910,8 @@ class WebBotApp(
     # ─────────────────────────────────────────────────────────────────────────
 
     def do_login(self, broker: str, creds: dict):
-        """Initiate broker login in a background thread."""
+        """Initiate broker login in a background thread; auto-load the
+        instrument master on success so the user doesn't need a separate click."""
         def _do():
             ok, msg = False, "Unknown broker"
             if broker == "angel":   ok, msg = self._login_angel(creds)
@@ -885,6 +922,10 @@ class WebBotApp(
                 _save_broker_credentials(broker, creds)
             self.ws.broadcast_sync({"type": "login_status",
                                     "broker": broker, "logged_in": ok, "message": msg})
+            if ok:
+                self.log(f"🔄 {broker.capitalize()} login successful — loading instrument master…")
+                self.ws.broadcast_sync({"type": "loading", "value": True})
+                self.load_master_threaded()
         threading.Thread(target=_do, daemon=True).start()
 
     def do_logout(self, broker: str):
@@ -902,6 +943,25 @@ class WebBotApp(
         """Connect market data feed in a background thread."""
         self.state.data_feed_broker = broker
         threading.Thread(target=self.connect_data_feed, daemon=True).start()
+
+    def do_disconnect_feed(self):
+        """Disconnect the currently connected market data feed."""
+        def _do():
+            try:
+                feed = getattr(self, "active_feed_engine", None)
+                if feed is not None:
+                    try:
+                        feed.stop()
+                    except Exception:
+                        pass
+                    self.active_feed_engine = None
+                self.selected_feed = None
+                self.state.feed_status = "off"
+                self.ws.broadcast_sync({"type": "feed_status", "color": "off"})
+                self.log("🔌 Data feed disconnected")
+            except Exception as e:
+                self.ws.broadcast_sync({"type": "log", "message": f"disconnect_feed error: {e}"})
+        threading.Thread(target=_do, daemon=True).start()
 
     def do_set_index(self, index: str):
         """Update index and refresh expiry list."""
@@ -1035,9 +1095,10 @@ class WebBotApp(
 
         threading.Thread(target=_do, daemon=True).start()
 
-    def do_close_trade(self, token: str):
-        """Close an open trade in background."""
-        threading.Thread(target=self.manual_close_trade, args=(token,), daemon=True).start()
+    def do_close_trade(self, token: str, ltp: float = None):
+        """Close an open trade in background. `ltp` is the frontend's currently
+        displayed price — the most reliable source, same priority as manual trade entry."""
+        threading.Thread(target=self.manual_close_trade, args=(token, ltp), daemon=True).start()
 
     def do_add_lots(self, token: str, lots: int):
         """Add lots to an open position."""

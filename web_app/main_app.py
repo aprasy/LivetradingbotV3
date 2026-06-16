@@ -376,6 +376,13 @@ async def api_connect_feed(req: ConnectFeedRequest, request: Request):
     return {"ok": True}
 
 
+@app.post("/api/bot/disconnect_feed")
+async def api_disconnect_feed(request: Request):
+    bot = _get_session_bot(request)
+    bot.do_disconnect_feed()
+    return {"ok": True}
+
+
 # ── Manual trades ─────────────────────────────────────────────────────────
 
 @app.post("/api/trade/place_manual")
@@ -397,9 +404,9 @@ async def api_place_manual(req: ManualTradeRequest, request: Request):
 
 
 @app.post("/api/trade/close/{token}")
-async def api_close_trade(token: str, request: Request):
+async def api_close_trade(token: str, request: Request, ltp: Optional[float] = None):
     bot = _get_session_bot(request)
-    bot.do_close_trade(token)
+    bot.do_close_trade(token, ltp)
     return {"ok": True}
 
 

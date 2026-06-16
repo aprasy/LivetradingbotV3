@@ -865,6 +865,7 @@ class OrderManagerMixin:
             "entry_time":  entry_time,
             "instrument":  instrument,
             "side":        side,
+            "opt_type":    data.get("type", "CE"),
             "lots":        lots,
             "qty":         data["lot_size"],
             "entry_price": entry_price,
@@ -881,6 +882,7 @@ class OrderManagerMixin:
             "entry_time":  entry_time,
             "instrument":  instrument,
             "side":        side,
+            "opt_type":    data.get("type", "CE"),
             "lots":        lots,
             "qty":         data["lot_size"],
             "entry_price": entry_price,
@@ -948,40 +950,48 @@ class OrderManagerMixin:
             row_data["qty"]    = new_qty
         self.log(f"✏️  {token}: SL → {new_sl}  Target → {new_tgt}")
 
-    def manual_close_trade(self, token):
-        """Called when the user clicks Close on an active trade row."""
+    def manual_close_trade(self, token, ltp_hint=None):
+        """Called when the user clicks Close on an active trade row.
+
+        ltp_hint: the price the frontend was actually displaying at the moment
+        Close was clicked — the most reliable source (same priority used for
+        manual trade entry), since strike_state['ltp'] can go stale for tokens
+        whose tick feed isn't continuously updating it.
+        """
         st = self.strike_state.get(token)
         if not st or not st.get("trade_open"):
             self.log(f"⚠️  No open trade to close for token {token}")
             return
-        ltp = st.get("ltp") or st.get("entry_price", 0)
+        row_data  = self.state.trade_rows.get(token)
+        ltp = (ltp_hint or (row_data.get("ltp") if row_data else None)
+               or st.get("ltp") or st.get("entry_price", 0))
         self.log(f"🔴 Manual close requested — {st.get('tradingsymbol','')}")
         if self.tee:
             # _exit_trade handles state cleanup, cumulative_pnl update, and trade_closed broadcast
             self.tee._exit_trade(token, ltp, "MANUAL")
         else:
-            self.place_order(token, "SELL")
+            open_side = ((row_data.get("side") if row_data else None) or "BUY").upper()
+            exit_tx   = "BUY" if open_side == "SELL" else "SELL"
+            self.place_order(token, exit_tx)
             with self.lock:
                 st["trade_open"] = False
             # Update trade row status and remove from running positions
-            row_data = self.state.trade_rows.get(token)
-            pos = self.running_positions.get(token, {})
             if row_data:
                 row_data["status"] = "CLOSED"
             self.running_positions.pop(token, None)
-            # Compute P&L from live LTP vs entry price
-            open_side  = pos.get("side", "BUY").upper()
-            entry      = pos.get("EntryPrice", row_data.get("entry_price", 0) if row_data else 0)
-            lot_size   = st.get("lot_size", 1)
-            pnl = (round((entry - ltp) * lot_size, 2)
+            # Compute P&L from live LTP vs entry price (qty reflects any lots added/removed)
+            entry = (row_data.get("entry_price", 0) if row_data else 0)
+            qty   = (row_data.get("qty") if row_data else None) or st.get("lot_size", 1)
+            pnl = (round((entry - ltp) * qty, 2)
                    if open_side == "SELL"
-                   else round((ltp - entry) * lot_size, 2))
+                   else round((ltp - entry) * qty, 2))
             self.cumulative_pnl += pnl
             self.ws.broadcast_sync({
                 "type":           "trade_closed",
                 "token":          token,
                 "reason":         "MANUAL",
                 "pnl":            round(pnl, 2),
+                "exit_price":     ltp,
                 "cumulative_pnl": self.cumulative_pnl,
             })
         # Clear entry_taken_today so the user can re-enter the same strike without

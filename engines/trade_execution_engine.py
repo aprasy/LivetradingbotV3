@@ -147,8 +147,9 @@ class TradeExecutionEngine:
 
         # Determine the closing transaction based on the opening side:
         # BUY position closes with SELL; SELL position closes with BUY.
-        pos_for_side = app.running_positions.get(token, {})
-        open_side    = pos_for_side.get("side", "BUY").upper()
+        pos_for_side  = app.running_positions.get(token, {})
+        row_for_side  = app.trade_rows.get(token, {})
+        open_side     = (pos_for_side.get("side") or row_for_side.get("side") or "BUY").upper()
         exit_tx      = "BUY" if open_side == "SELL" else "SELL"
         app.place_order(token, exit_tx)
 
@@ -258,6 +259,7 @@ class TradeExecutionEngine:
                     "token":          token,
                     "reason":         reason,
                     "pnl":            round(safe_pnl, 2),
+                    "exit_price":     ltp,
                     "cumulative_pnl": app.cumulative_pnl,
                 })
 

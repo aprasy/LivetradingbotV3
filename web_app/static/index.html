@@ -213,16 +213,30 @@ label { color: #aaa; }
 #clock-small  { color: #ffd740; }
 
 /* ── Active Trades ────────────────────────────────────────────── */
-#trade-rows { overflow-y: auto; overflow-x: auto; max-height: 200px; }
+#trade-scroll { overflow-x: auto; overflow-y: auto; max-height: 230px; }
+#trade-rows { }
 .t-header, .t-row {
   display: grid;
-  grid-template-columns: 52px 34px 120px 32px 52px 52px 52px 56px 50px 52px 42px 42px 70px;
+  grid-template-columns: 52px 34px 120px 32px 52px 52px 52px 52px 56px 50px 52px 42px 42px 70px 140px;
   gap: 2px; align-items: center; font-size: 10px;
-  min-width: 658px;
+  min-width: 850px;
 }
+/* Roll column controls */
+.t-roll-ctrl { display: flex; align-items: center; gap: 2px; }
+.t-roll-ctrl select {
+  width: 78px; background: #1a1a2e; color: #e0e0e0;
+  border: 1px solid #444; padding: 1px 2px; font-size: 9px;
+  font-family: inherit; border-radius: 2px;
+}
+.t-roll-ctrl select:disabled { color: #444; border-color: #2a2a2a; background: #111; }
+.t-roll-ctrl button { padding: 2px 4px; font-size: 10px; min-width: 18px; }
 .t-row .t-strike { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t-header { color: #00bcd4; font-weight: 700; border-bottom: 1px solid #333;
-            padding-bottom: 3px; margin-bottom: 3px; }
+            padding-bottom: 3px; margin-bottom: 3px;
+            position: sticky; top: 0; background: #2b2b2b; z-index: 1; }
+body.light .t-header { background: #ffffff; }
+body.bluish .t-header { background: #0e2039; }
+body.light-grey .t-header { background: #f0f0f0; }
 .t-row { border-bottom: 1px solid #222; padding: 2px 0; }
 .t-row input { width: 100%; background: #1a1a2e; color: #ffd740;
                border: 1px solid #333; padding: 2px; font-size: 10px;
@@ -537,11 +551,8 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
   </select>
   <button id="btn-broker-login" class="green" onclick="openLoginModal()" style="flex-shrink:0">Login</button>
   <button id="btn-broker-logoff" class="red" onclick="doBrokerLogoff()" style="flex-shrink:0;display:none">Logoff</button>
-  <span class="dot off" id="ind-login" title="Login status">●</span>
 
   <!-- Master -->
-  <button id="btn-load-master" class="cyan" onclick="loadMaster()" style="flex-shrink:0">Load Master</button>
-  <span class="dot off" id="ind-master" title="Master status">●</span>
   <span id="loading-indicator" class="spinner"></span>
 
   <!-- WS feed -->
@@ -550,11 +561,7 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
     <option value="Kotak">Kotak</option>
     <option value="Dhan">Dhan</option>
   </select>
-  <button id="btn-connect-feed" class="blue" onclick="connectFeed()" style="flex-shrink:0">Connect</button>
-  <span class="dot off" id="ind-feed" title="Feed status">●</span>
-
-  <!-- WS connection -->
-  <span id="ws-status" class="disconnected">⬤ WS</span>
+  <button id="btn-connect-feed" class="green" onclick="connectFeed()" style="flex-shrink:0">Connect</button>
 
   <!-- Market LTP Ticker (marquee) -->
   <div id="market-ticker">
@@ -899,14 +906,16 @@ body.light-grey #slp-selected { color: #1a1a1a !important; }
         <span style="color:#aaa">Cumulative P&amp;L:</span>
         <span class="pnl-total neu" id="pnl-total">₹ 0.00</span>
       </div>
-      <div class="t-header">
-        <span>Time</span><span>Type</span><span>Strike</span>
-        <span>Lots</span><span>Entry</span><span>LTP</span>
-        <span>SL</span><span>Target</span><span>P&amp;L</span>
-        <span>Status</span><span>Close</span><span>Apply</span>
-        <span>Add</span>
+      <div id="trade-scroll">
+        <div class="t-header">
+          <span>Time</span><span>Type</span><span>Strike</span>
+          <span>Lots</span><span>Entry</span><span>LTP</span><span>Exit</span>
+          <span>SL</span><span>Target</span><span>P&amp;L</span>
+          <span>Status</span><span>Close</span><span>Apply</span>
+          <span>Add</span><span>Roll</span>
+        </div>
+        <div id="trade-rows"></div>
       </div>
-      <div id="trade-rows"></div>
     </div>
 
   </div><!-- /right-col -->
@@ -1012,9 +1021,8 @@ function connectWS() {
 }
 
 function setWsStatus(ok) {
-  const el = document.getElementById('ws-status');
-  el.textContent = ok ? '⬤ WS' : '⬤ WS';
-  el.className = ok ? 'connected' : 'disconnected';
+  // ws-status indicator removed from the UI; status is now implicit
+  // (login/connect buttons reflect state directly).
 }
 
 // ── Message handler ───────────────────────────────────────────
@@ -1045,8 +1053,6 @@ function handleMsg(msg) {
     const ok = (t === 'master_loaded' ? msg.status === 'ok' : msg.ok === true);
     const dot = document.getElementById('ind-master');
     if (dot) dot.className = 'dot ' + (ok ? 'on' : 'off');
-    const masterBtn = document.getElementById('btn-load-master');
-    if (masterBtn && ok) { masterBtn.className = 'green'; masterBtn.style.flexShrink = '0'; }
     setLoading(false);
     // ── NEW BLOCK: refresh full state after master loads so any cached
     //    market LTPs (from a running Angel stream) populate the ticker.
@@ -1081,7 +1087,7 @@ function handleMsg(msg) {
   if (t === 'trade_open') { addTradeRow(msg.token, msg.data || msg); return; }
   // Backend sends 'trade_closed'; keep 'trade_close' for backwards-compat
   if (t === 'trade_close' || t === 'trade_closed') {
-    closeTradeRow(msg.token, msg.pnl);
+    closeTradeRow(msg.token, msg.pnl, msg.exit_price);
     if (msg.cumulative_pnl != null) {
       state.closed_pnl = parseFloat(msg.cumulative_pnl) || 0;
     }
@@ -1092,6 +1098,12 @@ function handleMsg(msg) {
   if (t === 'lots_update') {
     const el = document.getElementById(`tlots-${msg.token}`);
     if (el) el.textContent = msg.lots;
+    const row = document.getElementById(`trow-${msg.token}`);
+    if (row) row.dataset.lots = msg.lots;
+    if (msg.entry_price != null) {
+      const entryEl = document.getElementById(`tentry-${msg.token}`);
+      if (entryEl) entryEl.textContent = parseFloat(msg.entry_price).toFixed(2);
+    }
     return;
   }
   if (t === 'trade_update') {
@@ -1191,8 +1203,6 @@ function updateState(s) {
   if (s.master_loaded) {
     const dot = document.getElementById('ind-master');
     if (dot) dot.className = 'dot on';
-    const masterBtn = document.getElementById('btn-load-master');
-    if (masterBtn) { masterBtn.className = 'green'; masterBtn.style.flexShrink = '0'; }
   }
 
   if (s.logs && s.logs.length) {
@@ -1279,6 +1289,7 @@ function updateMarketLtp(sym, ltp, chg, pct) {
 function renderOC(data, atm) {
   if (!data || !Array.isArray(data)) return;
   state.oc_data = data;
+  if (atm !== null && atm !== undefined) state.oc_atm = atm;
   const tbody = document.getElementById('oc-body');
   tbody.innerHTML = '';
   for (const row of data) {
@@ -1508,10 +1519,13 @@ function addTradeRow(token, data) {
     }
   }
   const tradeSide = (data.side || data.trade_side || 'BUY').toUpperCase();
+  const optType   = (data.opt_type || data.option_type || (token.toString().endsWith('CE') ? 'CE' : 'PE')).toUpperCase();
   const div = document.createElement('div');
   div.className = 't-row';
   div.id = `trow-${token}`;
   div.dataset.side = tradeSide;
+  div.dataset.optType = optType;
+  div.dataset.lots = data.lots !== undefined ? data.lots : (data.qty || data.Qty || 1);
   const lots = data.lots !== undefined ? data.lots : (data.qty || data.Qty || 0);
   const rawTime = data.EntryTime || data.entry_time || '--';
   const dispTime = rawTime.includes(' ') ? rawTime.split(' ')[1].substring(0, 8) : rawTime.substring(0, 8);
@@ -1527,6 +1541,7 @@ function addTradeRow(token, data) {
     <span id="tlots-${token}">${lots}</span>
     <span id="tentry-${token}">${parseFloat(data.EntryPrice || data.entry_price || 0).toFixed(2)}</span>
     <span id="tltp-${token}" class="neu">${ltpDisplay}</span>
+    <span id="texit-${token}" class="neu">--</span>
     <input type="number" id="tsl-${token}" value="${parseFloat(data.sl || 0).toFixed(2)}" style="width:100%">
     <input type="number" id="ttgt-${token}" value="${parseFloat(data.target || data.Target_Points || 0).toFixed(2)}" style="width:100%">
     <span id="tpnl-${token}" class="${initialPnlClass}">${initialPnl.toFixed(2)}</span>
@@ -1537,6 +1552,11 @@ function addTradeRow(token, data) {
       <button class="green" onclick="addLotsToTrade('${token}')">+</button>
       <input type="number" id="tadd-${token}" value="1" min="1">
       <button class="red" onclick="removeLotsFromTrade('${token}')">-</button>
+    </div>
+    <div class="t-roll-ctrl" id="troll-${token}">
+      <button class="red" id="troll-close-${token}" onclick="rollClose('${token}')" title="Close &amp; Roll">✕</button>
+      <select id="troll-sel-${token}" disabled onchange="rollSelectStrike('${token}')" style="display:none"><option value="">Strike</option></select>
+      <button class="green" id="troll-add-${token}" disabled onclick="rollAdd('${token}')" title="Open new position" style="display:none">+</button>
     </div>`;
   container.appendChild(div);
 }
@@ -1556,13 +1576,20 @@ function sortTradeRows() {
   [...active, ...closed].forEach(r => container.appendChild(r));
 }
 
-function closeTradeRow(token, pnl) {
+function closeTradeRow(token, pnl, exitPrice) {
   const el = document.getElementById(`trow-${token}`);
   if (!el) return;
   // Update P&L
   const pnlEl = el.querySelector(`#tpnl-${token}`);
   const pnlVal = parseFloat(pnl || 0);
   if (pnlEl) { pnlEl.textContent = pnlVal.toFixed(2); pnlEl.className = 't-pnl ' + (pnlVal >= 0 ? 'pos' : 'neg'); }
+  // Show Exit price (fall back to last known LTP if backend didn't send one)
+  const exitEl = el.querySelector(`#texit-${token}`);
+  if (exitEl) {
+    const ltpEl = el.querySelector(`#tltp-${token}`);
+    const exitVal = exitPrice != null ? parseFloat(exitPrice) : parseFloat(ltpEl ? ltpEl.textContent : 0);
+    exitEl.textContent = isNaN(exitVal) ? '--' : exitVal.toFixed(2);
+  }
   // Mark status CLOSED
   const statEl = el.querySelector(`#tstat-${token}`);
   if (statEl) { statEl.textContent = 'CLOSED'; statEl.style.color = '#ff5252'; }
@@ -1571,12 +1598,105 @@ function closeTradeRow(token, pnl) {
   const tgtEl = document.getElementById(`ttgt-${token}`);
   if (slEl)  { slEl.value = '0'; slEl.disabled = true; }
   if (tgtEl) { tgtEl.value = '0'; tgtEl.disabled = true; }
-  // Hide action buttons (Close / Apply / Add controls)
+  // Hide action buttons (Close / Apply / Add controls) and disable Roll
   el.querySelectorAll('button').forEach(b => b.style.display = 'none');
+  const rollSel = document.getElementById(`troll-sel-${token}`);
+  if (rollSel) rollSel.disabled = true;
   el.style.opacity = '0.55';
   // Re-sort so all RUNNING/PENDING rows stay at top and this CLOSED row goes last
   sortTradeRows();
   // Row stays until page reload (EOD) — do NOT remove
+}
+
+// ── Roll column helpers ─────────────────────────────────────────
+const _rollState  = {};   // token → { side, lots, optType }
+const ATM_OFFSETS = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+
+function _ocStrikeStep() {
+  const strikes = [...new Set((state.oc_data || []).map(r => r.strike))].sort((a, b) => a - b);
+  if (strikes.length < 2) return 50;
+  let step = Infinity;
+  for (let i = 1; i < strikes.length; i++) step = Math.min(step, strikes[i] - strikes[i - 1]);
+  return step === Infinity ? 50 : step;
+}
+
+function rollClose(token) {
+  const row = document.getElementById(`trow-${token}`);
+  if (!row) return;
+  const side    = row.dataset.side    || 'BUY';
+  const optType = row.dataset.optType || 'CE';
+  const lots    = parseInt(row.dataset.lots) || 1;
+  _rollState[token] = { side, lots, optType };
+
+  // Trigger the normal close flow (same endpoint as the main Close button)
+  const ltpEl = document.getElementById(`tltp-${token}`);
+  const ltp = parseFloat(ltpEl ? ltpEl.textContent : '');
+  const qs = !isNaN(ltp) ? `?ltp=${ltp}` : '';
+  apiFetch(`/api/trade/close/${token}${qs}`, 'POST').then(() => {
+    // Populate dropdown with static ATM-relative levels and reveal it + Add button
+    const sel = document.getElementById(`troll-sel-${token}`);
+    const addBtn = document.getElementById(`troll-add-${token}`);
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Strike</option>';
+    ATM_OFFSETS.forEach(off => {
+      const opt = document.createElement('option');
+      opt.value = off;
+      opt.textContent = off === 0 ? 'ATM' : (off > 0 ? `ATM+${off}` : `ATM${off}`);
+      sel.appendChild(opt);
+    });
+    sel.disabled = false;
+    sel.style.display = '';
+    if (addBtn) addBtn.style.display = '';
+    const closeBtn = document.getElementById(`troll-close-${token}`);
+    if (closeBtn) closeBtn.disabled = true;
+  }).catch(e => alert('Close failed: ' + e.message));
+}
+
+function rollSelectStrike(token) {
+  const sel    = document.getElementById(`troll-sel-${token}`);
+  const addBtn = document.getElementById(`troll-add-${token}`);
+  if (!sel || !addBtn) return;
+  addBtn.disabled = sel.value === '';
+}
+
+function rollAdd(token) {
+  const sel = document.getElementById(`troll-sel-${token}`);
+  if (!sel || sel.value === '') return;
+  const rs      = _rollState[token] || {};
+  const offset  = parseInt(sel.value);
+  const side    = rs.side    || 'BUY';
+  const lots    = rs.lots    || 1;
+  const optType = rs.optType || 'CE';
+
+  const atm = state.oc_atm;
+  if (atm === undefined || atm === null) {
+    alert('ATM strike not known yet — open the option chain first.');
+    return;
+  }
+  const step         = _ocStrikeStep();
+  const targetStrike = atm + offset * step;
+  const ocRow = (state.oc_data || []).find(r => r.strike === targetStrike);
+  if (!ocRow) {
+    alert(`Strike ${targetStrike} not loaded in option chain.`);
+    return;
+  }
+  const newTok = optType === 'CE' ? ocRow.ce_token : ocRow.pe_token;
+  if (!newTok) {
+    alert(`No ${optType} token for strike ${targetStrike}.`);
+    return;
+  }
+  const slPts   = parseFloat(document.getElementById('inp-sl')?.value)  || 0;
+  const tgtPts  = parseFloat(document.getElementById('inp-tgt')?.value) || 0;
+  apiFetch('/api/trade/place_manual', 'POST', {
+    token: newTok, opt_type: optType, strike: targetStrike,
+    side, lots, order_type: 'MARKET', limit_price: 0,
+    sl_pts: slPts, tgt_pts: tgtPts, current_ltp: 0
+  }).then(() => {
+    // Hide Roll controls on old row now that new position is placed
+    const ctrl = document.getElementById(`troll-${token}`);
+    if (ctrl) ctrl.style.display = 'none';
+    delete _rollState[token];
+  }).catch(e => alert('Place failed: ' + e.message));
 }
 
 function updateTradePnl(token, ltp, pnl) {
@@ -1731,13 +1851,13 @@ function onExecMode() { /* for future use */ }
 
 // ── Feed status ───────────────────────────────────────────────
 function updateFeedStatus(color) {
-  const dot = document.getElementById('ind-feed');
   const btn = document.getElementById('btn-connect-feed');
-  if (dot) dot.className = 'dot ' + (color === 'green' ? 'on' : color === 'orange' ? 'busy' : 'off');
-  if (btn) {
-    btn.classList.remove('green', 'blue', 'red', 'amber', 'cyan');
-    btn.classList.add(color === 'green' ? 'green' : color === 'red' ? 'red' : 'blue');
-  }
+  if (!btn) return;
+  const connected = color === 'green';
+  btn.classList.remove('green', 'blue', 'red', 'amber', 'cyan');
+  btn.classList.add(connected ? 'red' : 'green');
+  btn.textContent = connected ? 'Disconnect' : 'Connect';
+  btn.onclick = connected ? disconnectFeed : connectFeed;
 }
 
 // ── Font size cycle: 100% → 115% → 130% → 100% ──────────────
@@ -1997,15 +2117,15 @@ function apiFetch(url, method='GET', body=null) {
 }
 
 // ── Action buttons ────────────────────────────────────────────
-function loadMaster() {
-  setLoading(true);
-  apiFetch('/api/load_master', 'POST').then(() => log('Loading instrument master…'));
-}
-
 function connectFeed() {
   const broker = document.getElementById('sel-feed').value;
   apiFetch('/api/bot/connect_feed', 'POST', {broker})
     .then(() => log(`Connecting ${broker} feed…`));
+}
+
+function disconnectFeed() {
+  apiFetch('/api/bot/disconnect_feed', 'POST')
+    .then(() => log('Disconnecting feed…'));
 }
 
 function refreshOC() {
@@ -2022,7 +2142,10 @@ function punchTrade(token, side) {
 }
 
 function closeTradeBtn(token) {
-  apiFetch(`/api/trade/close/${token}`, 'POST').then(() => log(`Closing trade ${token}`));
+  const ltpEl = document.getElementById(`tltp-${token}`);
+  const ltp = parseFloat(ltpEl ? ltpEl.textContent : '');
+  const qs = !isNaN(ltp) ? `?ltp=${ltp}` : '';
+  apiFetch(`/api/trade/close/${token}${qs}`, 'POST').then(() => log(`Closing trade ${token}`));
 }
 
 function applySlTgt(token) {
